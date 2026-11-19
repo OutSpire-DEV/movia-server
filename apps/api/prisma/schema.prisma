@@ -1,0 +1,311 @@
+// MOVIA 데이터 모델 (11/19 콘셉트: 크리에이터 누끼 영상 '프레임' + 사용자 카메라 합성, 점수 없음)
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  FAN
+  CREATOR
+  ADMIN
+}
+
+enum AuthProvider {
+  GOOGLE
+  GUEST
+}
+
+enum CreatorStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum FrameStatus {
+  DRAFT
+  PROCESSING
+  READY
+  PUBLISHED
+  FAILED
+}
+
+enum Visibility {
+  PUBLIC
+  FOLLOWERS
+  PRIVATE
+}
+
+enum LicenseType {
+  OWNED
+  CC0
+  CC_BY
+  LICENSED
+  PREVIEW_ONLY
+  BYO
+}
+
+enum NotificationType {
+  LIKE
+  COMMENT
+  FOLLOW
+  FRAME_READY
+}
+
+enum ReportTarget {
+  POST
+  COMMENT
+  USER
+  FRAME
+}
+
+enum UploadKind {
+  FRAME_SOURCE
+  POST_VIDEO
+  THUMBNAIL
+  AVATAR
+}
+
+enum UploadStatus {
+  CREATED
+  UPLOADING
+  COMPLETED
+  ABORTED
+}
+
+enum JobType {
+  FRAME_MATTING
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+
+model User {
+  id          String       @id @default(cuid())
+  provider    AuthProvider
+  providerId  String
+  email       String?
+  nickname    String
+  avatarUrl   String?
+  bio         String?
+  country     String?      @db.VarChar(2)
+  role        Role         @default(FAN)
+  isPremium   Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  creator       Creator?
+  posts         Post[]
+  likes         Like[]
+  comments      Comment[]
+  saves         Save[]
+  following     Follow[]       @relation("follower")
+  followers     Follow[]       @relation("followee")
+  notifications Notification[] @relation("recipient")
+  sentNotis     Notification[] @relation("actor")
+  reports       Report[]
+  uploads       UploadSession[]
+
+  @@unique([provider, providerId])
+  @@index([nickname])
+}
+
+model Creator {
+  id          String        @id @default(cuid())
+  userId      String        @unique
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  handle      String        @unique
+  displayName String
+  bio         String?
+  avatarUrl   String?
+  status      CreatorStatus @default(PENDING)
+  createdAt   DateTime      @default(now())
+  frames      Frame[]
+
+  @@index([status])
+}
+
+model Follow {
+  followerId String
+  followeeId String
+  createdAt  DateTime @default(now())
+  follower   User     @relation("follower", fields: [followerId], references: [id], onDelete: Cascade)
+  followee   User     @relation("followee", fields: [followeeId], references: [id], onDelete: Cascade)
+
+  @@id([followerId, followeeId])
+  @@index([followeeId])
+}
+
+model Song {
+  id           String      @id @default(cuid())
+  title        String
+  artist       String
+  licenseType  LicenseType
+  attribution  String?
+  allowInVideo Boolean     @default(false)
+  sourceUrl    String?
+  audioKey     String?
+  bpm          Int?
+  createdAt    DateTime    @default(now())
+  frames       Frame[]
+}
+
+// 프레임 = 크리에이터 누끼 영상(위 색·아래 마스크 stacked-alpha mp4) + 배치 정보
+model Frame {
+  id             String      @id @default(cuid())
+  creatorId      String
+  creator        Creator     @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  title          String
+  description    String?
+  status         FrameStatus @default(DRAFT)
+  sourceKey      String?
+  alphaVideoKey  String?
+  thumbnailKey   String?
+  durationMs     Int?
+  layout         Json?
+  songId         String?
+  song           Song?       @relation(fields: [songId], references: [id])
+  tags           String[]
+  useCount       Int         @default(0)
+  createdAt      DateTime    @default(now())
+  publishedAt    DateTime?
+  posts          Post[]
+  jobs           ProcessingJob[]
+
+  @@index([status, publishedAt])
+  @@index([creatorId])
+}
+
+// 사용자가 프레임으로 찍어 올린 챌린지 영상
+model Post {
+  id           String     @id @default(cuid())
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  frameId      String
+  frame        Frame      @relation(fields: [frameId], references: [id])
+  title        String
+  caption      String?
+  videoKey     String
+  thumbnailKey String?
+  durationMs   Int?
+  visibility   Visibility @default(PUBLIC)
+  likeCount    Int        @default(0)
+  commentCount Int        @default(0)
+  saveCount    Int        @default(0)
+  viewCount    Int        @default(0)
+  createdAt    DateTime   @default(now())
+  deletedAt    DateTime?
+  likes        Like[]
+  comments     Comment[]
+  saves        Save[]
+
+  @@index([visibility, createdAt])
+  @@index([userId, createdAt])
+  @@index([frameId])
+}
+
+model Like {
+  userId    String
+  postId    String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@id([userId, postId])
+  @@index([postId])
+}
+
+model Comment {
+  id        String    @id @default(cuid())
+  postId    String
+  userId    String
+  body      String    @db.VarChar(500)
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+  post      Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([postId, createdAt])
+}
+
+model Save {
+  userId    String
+  postId    String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@id([userId, postId])
+  @@index([userId, createdAt])
+}
+
+model Notification {
+  id          String           @id @default(cuid())
+  recipientId String
+  actorId     String?
+  type        NotificationType
+  postId      String?
+  commentId   String?
+  frameId     String?
+  readAt      DateTime?
+  createdAt   DateTime         @default(now())
+  recipient   User             @relation("recipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor       User?            @relation("actor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([recipientId, createdAt])
+}
+
+model Report {
+  id         String       @id @default(cuid())
+  reporterId String
+  targetType ReportTarget
+  targetId   String
+  reason     String       @db.VarChar(300)
+  resolved   Boolean      @default(false)
+  createdAt  DateTime     @default(now())
+  reporter   User         @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@index([targetType, targetId])
+}
+
+// 업로드: 단일 PUT(uploadId 없음) 또는 S3 멀티파트(uploadId 있음)
+model UploadSession {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind        UploadKind
+  key         String       @unique
+  contentType String
+  size        BigInt?
+  uploadId    String?
+  partSize    Int?
+  partCount   Int?
+  status      UploadStatus @default(CREATED)
+  createdAt   DateTime     @default(now())
+  completedAt DateTime?
+
+  @@index([userId, createdAt])
+}
+
+model ProcessingJob {
+  id          String    @id @default(cuid())
+  type        JobType
+  frameId     String
+  frame       Frame     @relation(fields: [frameId], references: [id], onDelete: Cascade)
+  status      JobStatus @default(QUEUED)
+  attempts    Int       @default(0)
+  lastError   String?
+  result      Json?
+  createdAt   DateTime  @default(now())
+  startedAt   DateTime?
+  finishedAt  DateTime?
+
+  @@index([status, createdAt])
+}

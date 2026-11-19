@@ -1,0 +1,263 @@
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { ReportTarget, Visibility } from '@prisma/client';
+import { IsEnum, IsInt, IsOptional, IsString, Length, Min } from 'class-validator';
+import { AuthUser, CurrentUser, Public } from '../common/decorators';
+import { mediaUrl } from '../common/media';
+import { CursorQuery, cursorArgs, page } from '../common/pagination';
+import { PrismaService } from '../common/prisma.service';
+import { postInclude, toPost, visibleWhere } from '../common/views';
+import { NotificationsService } from '../notifications/notifications.module';
+import { UploadsModule, UploadsService } from '../uploads/uploads.module';
+import { UsersModule, UsersService } from '../users/users.module';
+
+export class CreatePostDto {
+  @IsString() frameId!: string;
+  @IsString() @Length(1, 60) title!: string;
+  @IsOptional() @IsString() @Length(0, 500) caption?: string;
+  /** 업로드(POST_VIDEO) 완료 후 받은 key */
+  @IsString() videoKey!: string;
+  /** 업로드(THUMBNAIL) key. 없으면 서버 변환 때 만듦 */
+  @IsOptional() @IsString() thumbnailKey?: string;
+  @IsOptional() @IsInt() @Min(0) durationMs?: number;
+  @IsOptional() @IsEnum(Visibility) visibility?: Visibility;
+}
+
+export class UpdatePostDto {
+  @IsOptional() @IsString() @Length(1, 60) title?: string;
+  @IsOptional() @IsString() @Length(0, 500) caption?: string;
+  @IsOptional() @IsEnum(Visibility) visibility?: Visibility;
+}
+
+export class CommentDto {
+  @IsString() @Length(1, 500) body!: string;
+}
+
+export class ReportDto {
+  @IsEnum(ReportTarget) targetType!: ReportTarget;
+  @IsString() targetId!: string;
+  @IsString() @Length(1, 300) reason!: string;
+}
+
+@Injectable()
+export class PostsService {
+  constructor(private prisma: PrismaService, private uploads: UploadsService, private users: UsersService, private noti: NotificationsService) {}
+
+  private async visible(id: string, meId?: string) {
+    const p = await this.prisma.post.findFirst({ where: { AND: [{ id }, visibleWhere(meId, await this.users.followingIds(meId))] }, include: postInclude(meId) });
+    if (!p) throw new NotFoundException('영상을 찾을 수 없습니다');
+    return p;
+  }
+
+  async create(userId: string, dto: CreatePostDto) {
+    const frame = await this.prisma.frame.findUnique({ where: { id: dto.frameId } });
+    if (!frame || frame.status !== 'PUBLISHED') throw new BadRequestException('공개된 프레임이 아닙니다');
+    await this.uploads.assertCompleted(userId, dto.videoKey, ['POST_VIDEO']);
+    if (dto.thumbnailKey) await this.uploads.assertCompleted(userId, dto.thumbnailKey, ['THUMBNAIL']);
+    const [p] = await this.prisma.$transaction([
+      this.prisma.post.create({
+        data: { userId, frameId: dto.frameId, title: dto.title, caption: dto.caption, videoKey: dto.videoKey, thumbnailKey: dto.thumbnailKey, durationMs: dto.durationMs, visibility: dto.visibility ?? 'PUBLIC' },
+        include: postInclude(userId),
+      }),
+      this.prisma.frame.update({ where: { id: dto.frameId }, data: { useCount: { increment: 1 } } }),
+    ]);
+    return toPost(p);
+  }
+
+  async get(id: string, meId?: string) {
+    return toPost(await this.visible(id, meId));
+  }
+
+  async update(userId: string, id: string, dto: UpdatePostDto) {
+    const p = await this.prisma.post.findUnique({ where: { id } });
+    if (!p || p.deletedAt) throw new NotFoundException('영상을 찾을 수 없습니다');
+    if (p.userId !== userId) throw new ForbiddenException('내 영상이 아닙니다');
+    await this.prisma.post.update({ where: { id }, data: dto });
+    return this.get(id, userId);
+  }
+
+  async remove(user: AuthUser, id: string) {
+    const p = await this.prisma.post.findUnique({ where: { id } });
+    if (!p || p.deletedAt) throw new NotFoundException('영상을 찾을 수 없습니다');
+    if (p.userId !== user.id && user.role !== 'ADMIN') throw new ForbiddenException('내 영상이 아닙니다');
+    await this.prisma.post.update({ where: { id }, data: { deletedAt: new Date() } });
+    return { deleted: true };
+  }
+
+  async view(id: string) {
+    await this.prisma.post.updateMany({ where: { id, deletedAt: null }, data: { viewCount: { increment: 1 } } });
+    const p = await this.prisma.post.findUnique({ where: { id }, select: { viewCount: true } });
+    return { viewCount: p?.viewCount ?? 0 };
+  }
+
+  async like(userId: string, id: string) {
+    const p = await this.visible(id, userId);
+    const created = await this.prisma.like.createMany({ data: [{ userId, postId: id }], skipDuplicates: true });
+    if (created.count) {
+      await this.prisma.post.update({ where: { id }, data: { likeCount: { increment: 1 } } });
+      await this.noti.notify(p.userId, userId, 'LIKE', { postId: id });
+    }
+    return this.counts(id, true, undefined);
+  }
+
+  async unlike(userId: string, id: string) {
+    const r = await this.prisma.like.deleteMany({ where: { userId, postId: id } });
+    if (r.count) await this.prisma.post.update({ where: { id }, data: { likeCount: { decrement: 1 } } });
+    return this.counts(id, false, undefined);
+  }
+
+  async save(userId: string, id: string) {
+    await this.visible(id, userId);
+    const created = await this.prisma.save.createMany({ data: [{ userId, postId: id }], skipDuplicates: true });
+    if (created.count) await this.prisma.post.update({ where: { id }, data: { saveCount: { increment: 1 } } });
+    return this.counts(id, undefined, true);
+  }
+
+  async unsave(userId: string, id: string) {
+    const r = await this.prisma.save.deleteMany({ where: { userId, postId: id } });
+    if (r.count) await this.prisma.post.update({ where: { id }, data: { saveCount: { decrement: 1 } } });
+    return this.counts(id, undefined, false);
+  }
+
+  private async counts(id: string, liked?: boolean, saved?: boolean) {
+    const p = await this.prisma.post.findUniqueOrThrow({ where: { id }, select: { likeCount: true, saveCount: true, commentCount: true } });
+    return { postId: id, ...p, ...(liked !== undefined ? { likedByMe: liked } : {}), ...(saved !== undefined ? { savedByMe: saved } : {}) };
+  }
+
+  async comments(id: string, meId: string | undefined, q: CursorQuery) {
+    await this.visible(id, meId);
+    const { limit, ...args } = cursorArgs(q);
+    const rows = await this.prisma.comment.findMany({
+      where: { postId: id, deletedAt: null },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      include: { user: { select: { id: true, nickname: true, avatarUrl: true } } },
+      ...args,
+    });
+    const r = page(rows, limit);
+    return { ...r, data: r.data.map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, user: { ...c.user, avatarUrl: mediaUrl(c.user.avatarUrl) }, mine: c.userId === meId })) };
+  }
+
+  async comment(userId: string, id: string, dto: CommentDto) {
+    const p = await this.visible(id, userId);
+    const [c] = await this.prisma.$transaction([
+      this.prisma.comment.create({ data: { postId: id, userId, body: dto.body.trim() }, include: { user: { select: { id: true, nickname: true, avatarUrl: true } } } }),
+      this.prisma.post.update({ where: { id }, data: { commentCount: { increment: 1 } } }),
+    ]);
+    await this.noti.notify(p.userId, userId, 'COMMENT', { postId: id, commentId: c.id });
+    return { id: c.id, body: c.body, createdAt: c.createdAt, user: c.user, mine: true };
+  }
+
+  async deleteComment(user: AuthUser, commentId: string) {
+    const c = await this.prisma.comment.findUnique({ where: { id: commentId }, include: { post: true } });
+    if (!c || c.deletedAt) throw new NotFoundException('댓글을 찾을 수 없습니다');
+    // 댓글 쓴 사람, 영상 주인, 관리자만
+    if (c.userId !== user.id && c.post.userId !== user.id && user.role !== 'ADMIN') throw new ForbiddenException('지울 수 없습니다');
+    await this.prisma.$transaction([
+      this.prisma.comment.update({ where: { id: commentId }, data: { deletedAt: new Date() } }),
+      this.prisma.post.update({ where: { id: c.postId }, data: { commentCount: { decrement: 1 } } }),
+    ]);
+    return { deleted: true };
+  }
+
+  async report(userId: string, dto: ReportDto) {
+    const r = await this.prisma.report.create({ data: { reporterId: userId, ...dto } });
+    return { id: r.id, received: true };
+  }
+}
+
+@ApiTags('posts')
+@ApiBearerAuth()
+@Controller()
+export class PostsController {
+  constructor(private svc: PostsService) {}
+
+  @Post('posts')
+  @ApiOperation({ summary: '챌린지 영상 올리기', description: '순서: 업로드(POST_VIDEO) 완료 → 여기에 videoKey + frameId' })
+  create(@CurrentUser() u: AuthUser, @Body() dto: CreatePostDto) {
+    return this.svc.create(u.id, dto);
+  }
+
+  @Public()
+  @Get('posts/:id')
+  @ApiOperation({ summary: '영상 상세(시청)' })
+  get(@Param('id') id: string, @CurrentUser() u?: AuthUser) {
+    return this.svc.get(id, u?.id);
+  }
+
+  @Patch('posts/:id')
+  @ApiOperation({ summary: '내 영상 제목·설명·공개 범위 수정' })
+  update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: UpdatePostDto) {
+    return this.svc.update(u.id, id, dto);
+  }
+
+  @Delete('posts/:id')
+  @ApiOperation({ summary: '내 영상 삭제' })
+  remove(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.svc.remove(u, id);
+  }
+
+  @Public()
+  @Post('posts/:id/view')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @ApiOperation({ summary: '조회수 +1', description: '영상 재생이 시작될 때 한 번' })
+  view(@Param('id') id: string) {
+    return this.svc.view(id);
+  }
+
+  @Post('posts/:id/like')
+  @HttpCode(200)
+  @ApiOperation({ summary: '좋아요' })
+  like(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.svc.like(u.id, id);
+  }
+
+  @Delete('posts/:id/like')
+  @ApiOperation({ summary: '좋아요 취소' })
+  unlike(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.svc.unlike(u.id, id);
+  }
+
+  @Post('posts/:id/save')
+  @HttpCode(200)
+  @ApiOperation({ summary: '저장' })
+  save(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.svc.save(u.id, id);
+  }
+
+  @Delete('posts/:id/save')
+  @ApiOperation({ summary: '저장 취소' })
+  unsave(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.svc.unsave(u.id, id);
+  }
+
+  @Public()
+  @Get('posts/:id/comments')
+  @ApiOperation({ summary: '댓글 목록(최신순)' })
+  comments(@Param('id') id: string, @Query() q: CursorQuery, @CurrentUser() u?: AuthUser) {
+    return this.svc.comments(id, u?.id, q);
+  }
+
+  @Post('posts/:id/comments')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({ summary: '댓글 쓰기' })
+  comment(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: CommentDto) {
+    return this.svc.comment(u.id, id, dto);
+  }
+
+  @Delete('comments/:id')
+  @ApiOperation({ summary: '댓글 삭제', description: '쓴 사람·영상 주인·관리자' })
+  deleteComment(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.svc.deleteComment(u, id);
+  }
+
+  @Post('reports')
+  @ApiOperation({ summary: '신고(영상·댓글·사용자·프레임)' })
+  report(@CurrentUser() u: AuthUser, @Body() dto: ReportDto) {
+    return this.svc.report(u.id, dto);
+  }
+}
+
+@Module({ imports: [UploadsModule, UsersModule], controllers: [PostsController], providers: [PostsService] })
+export class PostsModule {}

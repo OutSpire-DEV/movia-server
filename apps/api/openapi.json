@@ -1,0 +1,2133 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/api/v1/notifications": {
+      "get": {
+        "description": "LIKE·COMMENT·FOLLOW·FRAME_READY",
+        "operationId": "NotificationsController_list",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "이전 응답의 meta.nextCursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "알림 목록(홈 탭 알림)",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/unread-count": {
+      "get": {
+        "operationId": "NotificationsController_unread",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "안 읽은 알림 수(종 아이콘 빨간 점)",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/read-all": {
+      "post": {
+        "operationId": "NotificationsController_readAll",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "모두 읽음",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/auth/google": {
+      "post": {
+        "description": "Google ID 토큰을 검증하고 MOVIA JWT를 발급합니다. 이후 모든 요청에 Authorization: Bearer <accessToken>",
+        "operationId": "AuthController_google",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleLoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "구글 로그인",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/guest": {
+      "post": {
+        "description": "ALLOW_GUEST=false면 꺼짐",
+        "operationId": "AuthController_guest",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestLoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "게스트 로그인(데모용)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "description": "팔로워·팔로잉·게시물 수, premium(comingSoon), 크리에이터 신청 상태",
+        "operationId": "UsersController_me",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "마이페이지: 내 정보",
+        "tags": [
+          "users"
+        ]
+      },
+      "patch": {
+        "operationId": "UsersController_update",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "내 정보 수정",
+        "tags": [
+          "users"
+        ]
+      },
+      "delete": {
+        "description": "내 게시물·좋아요·댓글이 모두 지워짐",
+        "operationId": "UsersController_remove",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "회원 탈퇴",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/me/posts": {
+      "get": {
+        "operationId": "UsersController_myPosts",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "이전 응답의 meta.nextCursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "마이페이지: 내 챌린지(비공개 포함)",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/me/saves": {
+      "get": {
+        "operationId": "UsersController_saves",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "이전 응답의 meta.nextCursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "마이페이지: 저장한 영상",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/{id}": {
+      "get": {
+        "operationId": "UsersController_profile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "다른 사용자 프로필",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/{id}/posts": {
+      "get": {
+        "operationId": "UsersController_posts",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "이전 응답의 meta.nextCursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "사용자의 공개 챌린지 영상",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/{id}/followers": {
+      "get": {
+        "operationId": "UsersController_followers",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "이전 응답의 meta.nextCursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "팔로워 목록",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/{id}/following": {
+      "get": {
+        "operationId": "UsersController_following",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "이전 응답의 meta.nextCursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "팔로잉 목록",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/{id}/follow": {
+      "post": {
+        "operationId": "UsersController_follow",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "팔로우(구독)",
+        "tags": [
+          "users"
+        ]
+      },
+      "delete": {
+        "operationId": "UsersController_unfollow",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "팔로우 취소",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/creators": {
+      "get": {
+        "operationId": "CreatorsController_list",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "이전 응답의 meta.nextCursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "탐색 탭: 크리에이터 목록",
+        "tags": [
+          "creators"
+        ]
+      }
+    },
+    "/api/v1/creators/hot": {
+      "get": {
+        "description": "최근 7일 좋아요×2 + 댓글×3 + 조회×0.1 + 새 팔로워×5",
+        "operationId": "CreatorsController_hot",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "챌린지 탭: 실시간 hot 크리에이터",
+        "tags": [
+          "creators"
+        ]
+      }
+    },
+    "/api/v1/creators/apply": {
+      "post": {
+        "description": "데모에서는 AUTO_APPROVE_CREATORS(기본 true)로 바로 승인",
+        "operationId": "CreatorsController_apply",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyCreatorDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "크리에이터 신청",
+        "tags": [
+          "creators"
+        ]
+      }
+    },
+    "/api/v1/creators/{id}/approve": {
+      "post": {
+        "operationId": "CreatorsController_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "(관리자) 크리에이터 승인",
+        "tags": [
+          "creators"
+        ]
+      }
+    },
+    "/api/v1/creators/{handle}": {
+      "get": {
+        "operationId": "CreatorsController_byHandle",
+        "parameters": [
+          {
+            "name": "handle",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "크리에이터 채널(프로필 + 공개 프레임)",
+        "tags": [
+          "creators"
+        ]
+      }
+    },
+    "/api/v1/frames": {
+      "get": {
+        "operationId": "FramesController_list",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "이전 응답의 meta.nextCursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "creator",
+            "required": false,
+            "in": "query",
+            "description": "크리에이터 handle로 거르기",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tag",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "공개 프레임 목록(촬영 버튼 → 프레임 고르기)",
+        "tags": [
+          "frames"
+        ]
+      },
+      "post": {
+        "description": "sourceKey가 있으면 PROCESSING + 배경 제거 작업 등록 → 워커가 끝내면 READY",
+        "operationId": "FramesController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFrameDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "(크리에이터) 프레임 만들기",
+        "tags": [
+          "frames"
+        ]
+      }
+    },
+    "/api/v1/frames/studio": {
+      "get": {
+        "operationId": "FramesController_studio",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "(크리에이터) 내 프레임 전체와 처리 상태",
+        "tags": [
+          "frames"
+        ]
+      }
+    },
+    "/api/v1/frames/{id}": {
+      "get": {
+        "description": "alphaVideoUrl = 위 절반 색·아래 절반 마스크(stacked alpha) mp4 → WebGL로 카메라 위에 합성",
+        "operationId": "FramesController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "프레임 상세",
+        "tags": [
+          "frames"
+        ]
+      },
+      "patch": {
+        "operationId": "FramesController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFrameDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "(크리에이터) 제목·배치·태그 수정",
+        "tags": [
+          "frames"
+        ]
+      }
+    },
+    "/api/v1/frames/{id}/publish": {
+      "post": {
+        "description": "READY일 때만",
+        "operationId": "FramesController_publish",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "(크리에이터) 공개",
+        "tags": [
+          "frames"
+        ]
+      }
+    },
+    "/api/v1/uploads/presign": {
+      "post": {
+        "description": "받은 url로 PUT(Content-Type 헤더 그대로) → 끝나면 POST /uploads/:id/complete. 100MB 초과면 USE_MULTIPART 오류 → 멀티파트로",
+        "operationId": "UploadsController_presign",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresignDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "① 단일 PUT 업로드 주소 받기",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
+    "/api/v1/uploads/{id}/complete": {
+      "post": {
+        "description": "저장소에 파일이 있는지 확인하고 COMPLETED로 바꿈. 이 key를 게시물/프레임에 씀",
+        "operationId": "UploadsController_complete",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "② 단일 PUT 업로드 완료 알리기",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
+    "/api/v1/uploads/multipart": {
+      "post": {
+        "description": "단일 PUT이 실패했거나 큰 파일일 때. partSize·partCount를 돌려줌",
+        "operationId": "UploadsController_createMultipart",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MultipartCreateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "멀티파트 ① 시작",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
+    "/api/v1/uploads/multipart/{id}/part-urls": {
+      "post": {
+        "description": "조각마다 PUT → 응답 헤더 ETag 저장. 실패한 조각만 다시 받아 재시도",
+        "operationId": "UploadsController_partUrls",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartUrlsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "멀티파트 ② 조각 주소 받기",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
+    "/api/v1/uploads/multipart/{id}/complete": {
+      "post": {
+        "description": "모든 조각의 { partNumber, etag }",
+        "operationId": "UploadsController_completeMultipart",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteMultipartDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "멀티파트 ③ 합치기",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
+    "/api/v1/uploads/multipart/{id}": {
+      "delete": {
+        "description": "저장소에 남은 조각도 지움",
+        "operationId": "UploadsController_abort",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "멀티파트 취소",
+        "tags": [
+          "uploads"
+        ]
+      }
+    },
+    "/api/v1/songs": {
+      "get": {
+        "description": "allowInVideo=false인 음원은 영상에 넣지 않음",
+        "operationId": "SongsController_list",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "음원 목록·검색",
+        "tags": [
+          "songs"
+        ]
+      },
+      "post": {
+        "description": "권리 있는 음원만. licenseType 필수",
+        "operationId": "SongsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSongDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "(크리에이터) 음원 등록",
+        "tags": [
+          "songs"
+        ]
+      }
+    },
+    "/api/v1/posts": {
+      "post": {
+        "description": "순서: 업로드(POST_VIDEO) 완료 → 여기에 videoKey + frameId",
+        "operationId": "PostsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePostDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "챌린지 영상 올리기",
+        "tags": [
+          "posts"
+        ]
+      }
+    },
+    "/api/v1/posts/{id}": {
+      "get": {
+        "operationId": "PostsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "영상 상세(시청)",
+        "tags": [
+          "posts"
+        ]
+      },
+      "patch": {
+        "operationId": "PostsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePostDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "내 영상 제목·설명·공개 범위 수정",
+        "tags": [
+          "posts"
+        ]
+      },
+      "delete": {
+        "operationId": "PostsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "내 영상 삭제",
+        "tags": [
+          "posts"
+        ]
+      }
+    },
+    "/api/v1/posts/{id}/view": {
+      "post": {
+        "description": "영상 재생이 시작될 때 한 번",
+        "operationId": "PostsController_view",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "조회수 +1",
+        "tags": [
+          "posts"
+        ]
+      }
+    },
+    "/api/v1/posts/{id}/like": {
+      "post": {
+        "operationId": "PostsController_like",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "좋아요",
+        "tags": [
+          "posts"
+        ]
+      },
+      "delete": {
+        "operationId": "PostsController_unlike",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "좋아요 취소",
+        "tags": [
+          "posts"
+        ]
+      }
+    },
+    "/api/v1/posts/{id}/save": {
+      "post": {
+        "operationId": "PostsController_save",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "저장",
+        "tags": [
+          "posts"
+        ]
+      },
+      "delete": {
+        "operationId": "PostsController_unsave",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "저장 취소",
+        "tags": [
+          "posts"
+        ]
+      }
+    },
+    "/api/v1/posts/{id}/comments": {
+      "get": {
+        "operationId": "PostsController_comments",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "이전 응답의 meta.nextCursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "댓글 목록(최신순)",
+        "tags": [
+          "posts"
+        ]
+      },
+      "post": {
+        "operationId": "PostsController_comment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "댓글 쓰기",
+        "tags": [
+          "posts"
+        ]
+      }
+    },
+    "/api/v1/comments/{id}": {
+      "delete": {
+        "description": "쓴 사람·영상 주인·관리자",
+        "operationId": "PostsController_deleteComment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "댓글 삭제",
+        "tags": [
+          "posts"
+        ]
+      }
+    },
+    "/api/v1/reports": {
+      "post": {
+        "operationId": "PostsController_report",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "신고(영상·댓글·사용자·프레임)",
+        "tags": [
+          "posts"
+        ]
+      }
+    },
+    "/api/v1/feeds/home": {
+      "get": {
+        "description": "안 읽은 알림 수 + 추천 챌린지 10 + 구독한 사람 최신 영상 10. 더 보기는 /feeds/recommended, /feeds/following",
+        "operationId": "FeedsController_home",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "홈 탭(한 번에)",
+        "tags": [
+          "feeds"
+        ]
+      }
+    },
+    "/api/v1/feeds/recommended": {
+      "get": {
+        "operationId": "FeedsController_recommended",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "이전 응답의 meta.nextCursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "추천 챌린지 영상(hot 점수, 최근 30일)",
+        "tags": [
+          "feeds"
+        ]
+      }
+    },
+    "/api/v1/feeds/following": {
+      "get": {
+        "operationId": "FeedsController_following",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "이전 응답의 meta.nextCursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "구독한 사람의 최신 영상",
+        "tags": [
+          "feeds"
+        ]
+      }
+    },
+    "/api/v1/feeds/hot": {
+      "get": {
+        "description": "hot = (좋아요×2 + 댓글×3 + 조회×0.1) / (경과 시간+2)^1.5, period 24h/7d/30d",
+        "operationId": "FeedsController_hot",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "이전 응답의 meta.nextCursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "period",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "7d",
+              "type": "string",
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "챌린지 탭: 실시간 hot 보드",
+        "tags": [
+          "feeds"
+        ]
+      }
+    },
+    "/api/v1/feeds/trending-frames": {
+      "get": {
+        "description": "최근 그 프레임으로 올라온 영상 수 순서 → \"챌린지 하기\" 버튼은 프레임 id로 촬영 화면",
+        "operationId": "FeedsController_trendingFrames",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "이전 응답의 meta.nextCursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "period",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "7d",
+              "type": "string",
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "탐색 탭: 실시간 트렌드 챌린지(프레임)",
+        "tags": [
+          "feeds"
+        ]
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "description": "가운데 촬영 버튼의 프레임 찾기에도 type=frames로 사용",
+        "operationId": "SearchController_search",
+        "parameters": [
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "description": "검색어(2자 이상)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "all",
+              "type": "string",
+              "enum": [
+                "all",
+                "creators",
+                "frames",
+                "posts"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "검색(크리에이터·프레임·영상)",
+        "tags": [
+          "search"
+        ]
+      }
+    },
+    "/api/v1/internal/jobs/claim": {
+      "get": {
+        "description": "없으면 data: null. sourceUrl로 원본 받기 → upload.alphaUrl·thumbUrl로 PUT → complete",
+        "operationId": "JobsController_claimGet",
+        "parameters": [
+          {
+            "name": "X-Worker-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "(워커) 배경 제거 작업 하나 가져오기",
+        "tags": [
+          "internal (worker)"
+        ]
+      },
+      "post": {
+        "operationId": "JobsController_claim",
+        "parameters": [
+          {
+            "name": "X-Worker-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "(워커) 작업 가져오기(POST도 같음)",
+        "tags": [
+          "internal (worker)"
+        ]
+      }
+    },
+    "/api/v1/internal/jobs/{id}/complete": {
+      "post": {
+        "operationId": "JobsController_complete",
+        "parameters": [
+          {
+            "name": "X-Worker-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteJobDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "(워커) 작업 완료 → 프레임 READY + 크리에이터 알림",
+        "tags": [
+          "internal (worker)"
+        ]
+      }
+    },
+    "/api/v1/internal/jobs/{id}/fail": {
+      "post": {
+        "description": "3번까지 다시 QUEUED, 그 뒤 FAILED",
+        "operationId": "JobsController_fail",
+        "parameters": [
+          {
+            "name": "X-Worker-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FailJobDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "(워커) 작업 실패",
+        "tags": [
+          "internal (worker)"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "DB까지 확인",
+        "operationId": "HealthController_health",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "헬스체크(Render healthCheckPath)",
+        "tags": [
+          "health"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "MOVIA API",
+    "description": "크리에이터 누끼 영상(프레임)을 카메라 화면에 겹쳐 같이 춤추고 올리는 서비스의 REST API.\n\n- 성공 응답: `{ data, meta? }` (목록은 meta.nextCursor로 다음 쪽)\n- 오류 응답: `{ error: { code, message } }`\n- 로그인: POST /api/v1/auth/google (또는 데모용 /auth/guest) → accessToken을 오른쪽 위 Authorize에 넣기\n- 업로드: /uploads/presign → PUT → /uploads/:id/complete, 실패하거나 100MB 초과면 /uploads/multipart",
+    "version": "0.1.0",
+    "contact": {}
+  },
+  "tags": [],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      }
+    },
+    "schemas": {
+      "GoogleLoginDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "GuestLoginDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "UpdateMeDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ApplyCreatorDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreateFrameDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "UpdateFrameDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "PresignDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "FRAME_SOURCE",
+              "POST_VIDEO",
+              "THUMBNAIL",
+              "AVATAR"
+            ]
+          },
+          "contentType": {
+            "type": "string",
+            "example": "video/mp4"
+          },
+          "size": {
+            "type": "number",
+            "description": "바이트",
+            "example": 15000000
+          }
+        },
+        "required": [
+          "kind",
+          "contentType",
+          "size"
+        ]
+      },
+      "MultipartCreateDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "FRAME_SOURCE",
+              "POST_VIDEO",
+              "THUMBNAIL",
+              "AVATAR"
+            ]
+          },
+          "contentType": {
+            "type": "string",
+            "example": "video/mp4"
+          },
+          "size": {
+            "type": "number",
+            "description": "바이트",
+            "example": 15000000
+          },
+          "partSize": {
+            "type": "number",
+            "description": "조각 크기(바이트, 최소 5MB). 비우면 8MB"
+          }
+        },
+        "required": [
+          "kind",
+          "contentType",
+          "size"
+        ]
+      },
+      "PartUrlsDto": {
+        "type": "object",
+        "properties": {
+          "partNumbers": {
+            "example": [
+              1,
+              2,
+              3
+            ],
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "partNumbers"
+        ]
+      },
+      "PartDto": {
+        "type": "object",
+        "properties": {
+          "partNumber": {
+            "type": "number"
+          },
+          "etag": {
+            "type": "string",
+            "description": "PUT 응답 헤더의 ETag(따옴표 포함 그대로)"
+          }
+        },
+        "required": [
+          "partNumber",
+          "etag"
+        ]
+      },
+      "CompleteMultipartDto": {
+        "type": "object",
+        "properties": {
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartDto"
+            }
+          }
+        },
+        "required": [
+          "parts"
+        ]
+      },
+      "CreateSongDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreatePostDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "UpdatePostDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CommentDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ReportDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CompleteJobDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "FailJobDto": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  }
+}

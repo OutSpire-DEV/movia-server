@@ -1,0 +1,86 @@
+# MOVIA 워커: 크리에이터 배경 제거 → 투명 '프레임' 영상
+
+크리에이터가 춤추는 영상에서 **크리에이터만 오려 내**, 사용자 카메라 화면 위에 겹칠 수 있는 투명 영상을 만든다.
+
+```
+원본 영상 ──ffmpeg──▶ 720p·30fps로 맞춤
+           ──사람 분할 모델──▶ 프레임마다 거친 마스크
+           ──다듬기──▶ 덩어리 정리 → 움직임 따라 시간 평활화 → 가이디드 필터(경계 맞춤)
+                       → 대비 곡선(안개 제거) → 1px 안으로 당기기(헤일로 제거) → 0.8px 깃털
+                       → 가장자리 색 정리(배경색 번짐 제거)
+           ──인코딩──▶ alpha_stacked.mp4 / alpha.webm / thumb.png
+```
+
+## 결과 파일
+
+| 파일 | 내용 | 어디서 쓰나 |
+|---|---|---|
+| `alpha_stacked.mp4` | H.264, **위 절반 = 색, 아래 절반 = 투명도(회색)**, 720×2560 | **기본.** 사파리·크롬 모두 재생 → WebGL로 카메라 위에 합성 (`demo/composite.html`) |
+| `alpha.webm` | VP9 + 알파(yuva420p) | 크롬·엣지·파이어폭스에서 `<video>` 하나로 바로 투명 재생 (사파리는 안 됨) |
+| `thumb.png` | 가운데 프레임, 투명 PNG | 프레임 목록 썸네일 |
+| `preview_checker.png`, `preview_color.png` | 확인용 합성 이미지 | 품질 확인 |
+| `report.json` | 프레임 수, 프레임당 처리 시간 | 로그 |
+
+## 실행
+
+```bash
+sudo apt install -y ffmpeg libegl1 libgles2        # libEGL은 MediaPipe가 필요
+python3.13 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+export MOVIA_MODELS=~/.movia_models U2NET_HOME=~/.movia_models   # 모델 저장 위치(처음 실행 때 자동 다운로드)
+
+python -m movia_worker.cutout 입력.mp4 out/                        # 기본(rembg-human)
+python -m movia_worker.cutout 입력.mp4 out/ --method mediapipe     # 빠른 방법
+python -m movia_worker.cutout 입력.mp4 cmp/ --compare              # 방법별 비교 이미지
+python -m movia_worker.run --local 입력.mp4 out/                   # 워커 한 번 실행(API 없이)
+python -m movia_worker.run                                          # API에서 작업 받아 계속 처리
+```
+
+워커 환경변수: `API_URL`, `WORKER_TOKEN`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`(기본 auto), `MOVIA_SEG_METHOD`, `POLL_SECONDS`.
+
+API 약속(백엔드가 만들 것, 헤더 `X-Worker-Token`):
+- `POST /internal/jobs/claim` → `200 {jobId, frameId, sourceKey}` 또는 `204`(일 없음)
+- `POST /internal/jobs/:id/complete` ← `{alphaKey, webmKey, thumbKey, report}`
+- `POST /internal/jobs/:id/fail` ← `{reason}`
+- 결과는 `frames/{frameId}/alpha_stacked.mp4` 등으로 올라감
+
+## 방법 비교 (2026-11-19, 4코어 CPU·GPU 없음, 720×1280 세로 영상 기준)
+
+| 방법 | 모델 라이선스 | 분할 속도(프레임당) | 품질 | 판단 |
+|---|---|---|---|---|
+| `mediapipe` (selfie_multiclass_256x256) | Apache-2.0 | **약 0.15초** | 다듬기 후 좋음. 256px 모델이라 신발·손끝이 살짝 둥글게 | 빠른 모드. 미리보기·대량 처리 |
+| `rembg-human` (u2net_human_seg) | rembg MIT, U²-Net Apache-2.0 | 약 0.8~1.1초 | **신발·손 가장자리가 가장 또렷**, 영상 자막 같은 글자는 안 잡음 | **기본(추천)** |
+| `rembg-isnet` (isnet-general-use) | rembg MIT, DIS Apache-2.0 | 약 2.1초 | 좋지만 화면 위 글자·물건까지 같이 잡는 경우 있음(사람 전용 아님) | 쓰지 않음 |
+| `birefnet` (birefnet-portrait) | MIT | **약 27초** | 가장자리 가장 깨끗 | CPU로는 1분 영상에 13시간 → GPU 생기면 고려 |
+| RVM (Robust Video Matting) | **GPL-3.0** | (시험 안 함) | 머리카락이 좋다고 알려짐 | 상업 서비스에 코드 공개 의무 위험 → 제외 |
+
+다듬기(가이디드 필터·시간 평활화·색 정리)는 프레임당 약 0.2~0.3초 추가.
+**1분 영상(1,800프레임) 기준 대략**: mediapipe 약 10분, rembg-human 약 35분(4코어). Render의 작은 인스턴스(0.5~1 CPU)는 몇 배 느려지므로, 대회 데모는 **크리에이터 영상을 미리 처리**해 두고, 서비스에서는 "처리 중" 상태를 보여 준다.
+
+다듬기 전/후 차이: 다듬기 전에는 신발 둘레에 바닥색(흰 테두리)이 남고 모자 둘레가 뿌옇게 번짐 → 1px 안으로 당기기 + 대비 곡선 + 색 정리로 없앰.
+
+## 크리에이터 촬영 가이드 (품질의 절반은 촬영에서 결정)
+
+1. **단순한 배경**: 무늬 없는 벽, 사람 옷과 다른 색. 뒤에 다른 사람·거울·포스터 없게
+2. **밝고 고른 조명**: 정면이나 45° 앞에서. 역광(창문 등지기) 피하기
+3. **전신이 다 나오게**: 머리 위·발 아래 여유를 두고, 춤추는 동안 화면 밖으로 나가지 않기
+4. **카메라 고정**: 삼각대나 받침. 줌·흔들림 없이
+5. **자막·스티커·필터 없이 원본으로**: 글자를 얹은 영상은 글자가 사람과 같이 잡힐 수 있음
+6. 헐렁한 옷·긴 머리카락은 괜찮지만, 배경과 같은 색 옷은 피하기
+7. 세로 영상(9:16), 60초 이하, 30fps 권장
+
+## 남은 문제(솔직하게)
+
+- 빠르게 움직이는 손·발은 모션 블러 때문에 가장자리가 흐릴 수 있음(모델 공통)
+- 머리카락 한 올 단위의 투명도는 CPU 모델로는 한계 → GPU + BiRefNet/전용 매팅 모델이면 개선
+- 영상에 이미 박힌 자막·스티커는 사람으로 잘못 잡힐 수 있음(촬영 가이드 5번)
+- 여러 사람이 나오면 가장 큰 사람의 15% 이상 크기인 사람은 모두 남김(한 명만 남기려면 `Refiner(people_ratio=1.0)`)
+
+## 파일
+
+- `movia_worker/media.py`: ffmpeg 읽기·쓰기, 정규화, 투명 영상 인코더
+- `movia_worker/segment.py`: 분할 모델(mediapipe / rembg)
+- `movia_worker/refine.py`: 마스크 다듬기
+- `movia_worker/cutout.py`: 명령줄 도구(처리·비교)
+- `movia_worker/run.py`: API 작업 워커
+- `demo/composite.html`: 카메라 위에 `alpha_stacked.mp4`를 WebGL로 합성·녹화하는 데모(프론트에서 그대로 옮겨 쓰기)

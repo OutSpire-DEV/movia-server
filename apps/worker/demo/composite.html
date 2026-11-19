@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MOVIA 합성 데모</title>
+<style>
+  body { margin: 0; background: #111; color: #eee; font-family: system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; }
+  canvas { width: min(92vw, 405px); aspect-ratio: 9 / 16; background: #000; border-radius: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  button, label { background: #2a2a2a; color: #eee; border: 1px solid #444; border-radius: 8px; padding: 8px 12px; font-size: 15px; cursor: pointer; }
+</style>
+</head>
+<body>
+<!--
+  MOVIA 촬영 화면의 핵심만 떼어 낸 데모.
+  - 뒤: 사용자 카메라(사용자 + 사용자 배경 그대로)
+  - 앞: 워커가 만든 alpha_stacked.mp4 (위 절반 = 크리에이터 색, 아래 절반 = 투명도)
+  - WebGL 셰이더가 두 장면을 한 번에 합쳐 그림 → 사파리·크롬 모두 동작
+  - 녹화: canvas.captureStream() + MediaRecorder (크롬 webm, 사파리 mp4)
+  프론트(React)에서는 이 파일의 drawFrame() 부분을 그대로 옮겨 쓰면 됨.
+-->
+<canvas id="c" width="720" height="1280"></canvas>
+<div class="row">
+  <label>프레임 영상(alpha_stacked.mp4) <input id="file" type="file" accept="video/mp4" hidden></label>
+  <button id="start">카메라 켜기</button>
+  <button id="flip">좌우 반전</button>
+  <button id="rec">녹화</button>
+</div>
+<p id="msg"></p>
+<video id="cam" playsinline muted hidden></video>
+<video id="frame" playsinline muted loop hidden crossorigin="anonymous"></video>
+<script>
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl', { premultipliedAlpha: false, preserveDrawingBuffer: true });
+const cam = document.getElementById('cam'), frame = document.getElementById('frame');
+const msg = t => (document.getElementById('msg').textContent = t);
+
+// 크리에이터 위치·크기(화면 비율 기준). 실제 앱에서는 Frame 데이터의 layout 값을 씀
+const layout = { x: 0.52, y: 0.08, w: 0.46, h: 0.88 };
+let mirror = true;   // 셀카처럼 사용자 화면을 좌우 반전
+
+const VS = `attribute vec2 p; varying vec2 uv;
+void main(){ uv = p * 0.5 + 0.5; uv.y = 1.0 - uv.y; gl_Position = vec4(p, 0.0, 1.0); }`;
+// 카메라를 깔고, 크리에이터 사각형 안에서만 색(위 절반)과 투명도(아래 절반)를 읽어 섞음
+const FS = `precision mediump float; varying vec2 uv;
+uniform sampler2D camTex, frameTex; uniform vec4 box; uniform float mirror, hasFrame;
+void main(){
+  vec2 cu = vec2(mirror > 0.5 ? 1.0 - uv.x : uv.x, uv.y);
+  vec3 bg = texture2D(camTex, cu).rgb;
+  vec2 f = (uv - box.xy) / box.zw;               // 크리에이터 사각형 안 좌표(0~1)
+  if (hasFrame < 0.5 || f.x < 0.0 || f.x > 1.0 || f.y < 0.0 || f.y > 1.0) { gl_FragColor = vec4(bg, 1.0); return; }
+  vec3 fg = texture2D(frameTex, vec2(f.x, f.y * 0.5)).rgb;        // 위 절반: 색
+  float a = texture2D(frameTex, vec2(f.x, 0.5 + f.y * 0.5)).r;    // 아래 절반: 투명도
+  gl_FragColor = vec4(mix(bg, fg, a), 1.0);
+}`;
+function sh(t, s){ const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; }
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog); gl.useProgram(prog);
+const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+function tex(unit){ const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  return t; }
+const camTex = tex(0), frameTex = tex(1);
+gl.uniform1i(gl.getUniformLocation(prog, 'camTex'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'frameTex'), 1);
+const U = n => gl.getUniformLocation(prog, n);
+
+function drawFrame(){
+  if (cam.readyState >= 2) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, camTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, cam); }
+  const has = frame.readyState >= 2;
+  if (has) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, frameTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, frame); }
+  gl.uniform4f(U('box'), layout.x, layout.y, layout.w, layout.h);
+  gl.uniform1f(U('mirror'), mirror ? 1 : 0); gl.uniform1f(U('hasFrame'), has ? 1 : 0);
+  gl.viewport(0, 0, canvas.width, canvas.height); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  requestAnimationFrame(drawFrame);
+}
+
+document.getElementById('file').onchange = e => { frame.src = URL.createObjectURL(e.target.files[0]); frame.play(); msg('프레임 영상 재생 중'); };
+document.getElementById('flip').onclick = () => (mirror = !mirror);
+document.getElementById('start').onclick = async () => {
+  try {
+    cam.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 1280, height: 720 }, audio: false });
+    await cam.play(); requestAnimationFrame(drawFrame); msg('카메라 켜짐');
+  } catch (e) { msg('카메라를 켤 수 없음: ' + e.message); }
+};
+let rec = null;
+document.getElementById('rec').onclick = () => {
+  if (rec) { rec.stop(); return; }
+  const type = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'].find(t => MediaRecorder.isTypeSupported(t));
+  const chunks = []; rec = new MediaRecorder(canvas.captureStream(30), { mimeType: type, videoBitsPerSecond: 4_000_000 });
+  rec.ondataavailable = e => chunks.push(e.data);
+  rec.onstop = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(chunks, { type }));
+    a.download = 'movia.' + (type.includes('mp4') ? 'mp4' : 'webm'); a.click(); rec = null; msg('녹화 저장됨'); };
+  frame.currentTime = 0; frame.play(); rec.start(); msg('녹화 중… 다시 누르면 멈춤');
+};
+</script>
+</body>
+</html>

@@ -98,7 +98,7 @@ hot 점수 = (좋아요×2 + 댓글×3 + 조회×0.1) / (지난 시간 + 2)^1.5 
 
 ## 6. 배포 (Render)
 
-`render.yaml` → Render Dashboard > New > Blueprint. API(starter) + Postgres(basic). `GOOGLE_CLIENT_ID`, `S3_*`, `PUBLIC_MEDIA_BASE_URL`은 대시보드에서 입력. 시작할 때 `prisma migrate deploy`, 헬스체크 `/health`. 도메인: Settings > Custom Domains에 `api.moviaapp.xyz`.
+`render.yaml` → Render Dashboard > New > Blueprint. API(starter) + Postgres(basic). `GOOGLE_CLIENT_ID`, `S3_*`, `PUBLIC_MEDIA_BASE_URL`은 대시보드에서 입력. 배포마다 시작 전에 `preDeployCommand`로 `prisma migrate deploy`(빌드는 `npm ci --include=dev`), 헬스체크 `/health`. 워커 서비스 블록은 주석으로 들어 있음(대회 기간에는 로컬에서 미리 처리). 도메인: Settings > Custom Domains에 `api.moviaapp.xyz`.
 
 ## 7. 동시성: 같은 요청이 한꺼번에 와도 맞게
 

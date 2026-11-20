@@ -6,8 +6,11 @@ services:
     rootDir: apps/api
     plan: starter            # 무료(free)는 15분 쉬면 잠들어 데모가 느림
     region: singapore
-    buildCommand: npm ci && npx prisma generate && npm run build
-    startCommand: npx prisma migrate deploy && node dist/main.js
+    # 빌드에 prisma·nest CLI(devDependencies)가 필요해서 --include=dev
+    buildCommand: npm ci --include=dev && npx prisma generate && npm run build
+    # 마이그레이션은 배포마다 시작 전에 한 번만(인스턴스가 다시 켜질 때마다 돌지 않게)
+    preDeployCommand: npx prisma migrate deploy
+    startCommand: node dist/main.js
     healthCheckPath: /health
     autoDeploy: true
     envVars:
@@ -41,6 +44,28 @@ services:
         value: "true"
       - key: AUTO_APPROVE_CREATORS
         value: "true"
+
+  # 배경 제거 워커(나중, 실제 서비스): feat/worker 브랜치의 apps/worker를 합친 뒤 주석을 풀어 사용.
+  # 대회 기간에는 로컬에서 미리 처리(배포가이드.md 1-4). 512MB로는 모자랄 수 있어 standard(2GB) 이상.
+  # - type: worker
+  #   name: movia-worker
+  #   runtime: docker
+  #   rootDir: apps/worker
+  #   plan: standard
+  #   region: singapore
+  #   envVars:
+  #     - key: API_URL
+  #       value: https://api.moviaapp.xyz/api/v1
+  #     - key: WORKER_TOKEN
+  #       sync: false          # movia-api의 WORKER_TOKEN과 같은 값
+  #     - key: S3_ENDPOINT
+  #       sync: false
+  #     - key: S3_BUCKET
+  #       value: movia-media
+  #     - key: S3_ACCESS_KEY_ID
+  #       sync: false
+  #     - key: S3_SECRET_ACCESS_KEY
+  #       sync: false
 
 databases:
   - name: movia-db

@@ -36,7 +36,7 @@ python -m movia_worker.run --local 입력.mp4 out/                   # 워커 �
 python -m movia_worker.run                                          # API에서 작업 받아 계속 처리
 ```
 
-워커 환경변수: `API_URL`, `WORKER_TOKEN`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`(기본 auto), `MOVIA_SEG_METHOD`, `POLL_SECONDS`.
+워커 환경변수: `API_URL`(예: `https://api.moviaapp.xyz/api/v1` — API 내부 경로가 `/api/v1/internal/...`이라 `/api/v1`까지 적음. 빠뜨리면 워커가 자동으로 붙임), `WORKER_TOKEN`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`(기본 auto), `MOVIA_SEG_METHOD`, `POLL_SECONDS`.
 
 API 약속(백엔드가 만들 것, 헤더 `X-Worker-Token`):
 - `POST /internal/jobs/claim` → `200 {jobId, frameId, sourceKey}` 또는 `204`(일 없음)
@@ -87,3 +87,14 @@ API 약속(백엔드가 만들 것, 헤더 `X-Worker-Token`):
 - `movia_worker/cutout.py`: 명령줄 도구(처리·비교)
 - `movia_worker/run.py`: API 작업 워커
 - `demo/composite.html`: 카메라 위에 `alpha_stacked.mp4`를 WebGL로 합성·녹화하는 데모(프론트에서 그대로 옮겨 쓰기)
+
+
+## Docker로 돌리기
+`apps/worker/Dockerfile`은 python:3.13-slim에 ffmpeg, libegl1, libgles2(MediaPipe용)를 깔고, 빌드할 때 rembg 사람 모델(u2net_human_seg, 약 170MB)을 미리 받아 둔다.
+```bash
+docker build -t movia-worker apps/worker
+docker run --rm -e API_URL=http://host.docker.internal:3000/api/v1 -e WORKER_TOKEN=... \
+  -e S3_ENDPOINT=... -e S3_BUCKET=movia-media -e S3_ACCESS_KEY_ID=... -e S3_SECRET_ACCESS_KEY=... movia-worker
+```
+- 메모리: 720p 프레임과 onnx 모델 때문에 512MB에서는 모자랄 수 있다. Render에 올린다면 Background Worker를 Docker 런타임, Standard(2GB) 이상으로(가격은 Render 요금 페이지 확인).
+- 대회 기간에는 Render에 올리지 않고 로컬에서 미리 처리하는 것을 권한다(배포가이드.md 1-4).

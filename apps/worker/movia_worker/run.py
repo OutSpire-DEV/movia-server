@@ -6,7 +6,7 @@ API 쪽 약속(백엔드 /internal 경로, 헤더 X-Worker-Token):
   POST {API_URL}/internal/jobs/{jobId}/fail      ← {reason}
 
 저장소는 S3 호환(Cloudflare R2 등). 환경변수:
-  API_URL, WORKER_TOKEN, S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_REGION(기본 auto)
+  API_URL(예: https://api.moviaapp.xyz/api/v1, /api/v1이 없으면 자동으로 붙임), WORKER_TOKEN, S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_REGION(기본 auto)
   MOVIA_SEG_METHOD(기본 rembg-human), POLL_SECONDS(기본 5)
 
 실행:
@@ -38,9 +38,15 @@ def s3_client():
         aws_access_key_id=env("S3_ACCESS_KEY_ID"), aws_secret_access_key=env("S3_SECRET_ACCESS_KEY"))
 
 
+def api_base():
+    """API의 내부 경로는 /api/v1/internal/... 이다. API_URL에 /api/v1이 없으면 붙여 준다."""
+    base = env("API_URL").rstrip("/")
+    return base if base.endswith("/api/v1") else base + "/api/v1"
+
+
 def api(path, body=None):
     import requests
-    r = requests.post(env("API_URL").rstrip("/") + path, json=body or {},
+    r = requests.post(api_base() + path, json=body or {},
                       headers={"X-Worker-Token": env("WORKER_TOKEN")}, timeout=30)
     if r.status_code == 204:
         return None

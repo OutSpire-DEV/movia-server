@@ -1,9 +1,11 @@
+import { perMin } from '../common/limits';
+import { Throttle } from '@nestjs/throttler';
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsOptional, IsString, Length, MaxLength } from 'class-validator';
 import { AuthUser, CurrentUser, Public } from '../common/decorators';
 import { mediaUrl } from '../common/media';
-import { CursorQuery, cursorArgs, page } from '../common/pagination';
+import { CursorQuery, cursorArgs, decodeKeyset, encodeKeyset, page } from '../common/pagination';
 import { PrismaService } from '../common/prisma.service';
 import { postInclude, toPost, visibleWhere } from '../common/views';
 import { NotificationsService } from '../notifications/notifications.module';
@@ -68,11 +70,9 @@ export class UsersService {
   async follow(me: string, target: string) {
     if (me === target) throw new BadRequestException('자기 자신은 팔로우할 수 없습니다');
     await this.prisma.user.findUniqueOrThrow({ where: { id: target } });
-    const exists = await this.prisma.follow.findUnique({ where: { followerId_followeeId: { followerId: me, followeeId: target } } });
-    if (!exists) {
-      await this.prisma.follow.create({ data: { followerId: me, followeeId: target } });
-      await this.noti.notify(target, me, 'FOLLOW');
-    }
+    // 동시에 여러 번 눌러도 한 줄만(ON CONFLICT DO NOTHING), 알림도 처음 한 번만
+    const r = await this.prisma.follow.createMany({ data: [{ followerId: me, followeeId: target }], skipDuplicates: true });
+    if (r.count) await this.noti.notify(target, me, 'FOLLOW');
     return { following: true };
   }
 
@@ -83,19 +83,27 @@ export class UsersService {
 
   async followList(id: string, which: 'followers' | 'following', q: CursorQuery) {
     const limit = q.limit ?? 20;
+    // 키셋 커서(createdAt + 상대 id): 목록을 넘기는 사이 새 팔로우가 생겨도 겹치거나 빠지지 않음
+    const other = which === 'followers' ? 'followerId' : 'followeeId';
+    const c = decodeKeyset(q.cursor);
     const rows = await this.prisma.follow.findMany({
-      where: which === 'followers' ? { followeeId: id } : { followerId: id },
-      orderBy: { createdAt: 'desc' },
+      where: {
+        ...(which === 'followers' ? { followeeId: id } : { followerId: id }),
+        ...(c ? { OR: [{ createdAt: { lt: c.at } }, { createdAt: c.at, [other]: { lt: c.id } }] } : {}),
+      },
+      orderBy: [{ createdAt: 'desc' }, { [other]: 'desc' }],
       take: limit + 1,
-      skip: q.cursor ? Number(q.cursor) : 0,
       include: { [which === 'followers' ? 'follower' : 'followee']: { select: { id: true, nickname: true, avatarUrl: true } } },
     });
-    const off = q.cursor ? Number(q.cursor) : 0;
-    const items = rows.slice(0, limit).map((r: any) => {
-      const u = which === 'followers' ? r.follower : r.followee;
-      return { ...u, avatarUrl: mediaUrl(u.avatarUrl) };
-    });
-    return { data: items, meta: { nextCursor: rows.length > limit ? String(off + limit) : null } };
+    const items = rows.slice(0, limit);
+    const last: any = items[items.length - 1];
+    return {
+      data: items.map((r: any) => {
+        const u = which === 'followers' ? r.follower : r.followee;
+        return { ...u, avatarUrl: mediaUrl(u.avatarUrl) };
+      }),
+      meta: { nextCursor: rows.length > limit && last ? encodeKeyset(last.createdAt, last[other]) : null },
+    };
   }
 
   async posts(userId: string, meId: string | undefined, q: CursorQuery) {
@@ -189,6 +197,7 @@ export class UsersController {
   }
 
   @Post('users/:id/follow')
+  @Throttle(perMin(60))
   @HttpCode(200)
   @ApiOperation({ summary: '팔로우(구독)' })
   follow(@CurrentUser() u: AuthUser, @Param('id') id: string) {

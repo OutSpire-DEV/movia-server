@@ -1,3 +1,4 @@
+import { perMin } from '../common/limits';
 import { Body, Controller, HttpCode, Injectable, Module, Post, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -63,7 +64,7 @@ export class AuthService {
 @ApiTags('auth')
 @Controller('auth')
 @Public()
-@Throttle({ default: { limit: 20, ttl: 60_000 } })
+@Throttle(perMin(20))
 export class AuthController {
   constructor(private auth: AuthService) {}
 

@@ -11,9 +11,13 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "seed": "ts-node prisma/seed.ts",
-    "test": "jest --config test/jest-e2e.json --runInBand",
-    "test:e2e": "jest --config test/jest-e2e.json --runInBand",
-    "openapi": "ts-node scripts/export-openapi.ts"
+    "test": "jest --runInBand --coverage",
+    "test:e2e": "jest --selectProjects e2e --runInBand",
+    "openapi": "ts-node scripts/export-openapi.ts",
+    "test:unit": "jest --selectProjects unit",
+    "test:cov": "jest --runInBand --coverage",
+    "load:feeds": "k6 run k6/feeds.js",
+    "load:like-burst": "k6 run k6/like-burst.js"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

@@ -1137,7 +1137,17 @@
       "post": {
         "description": "순서: 업로드(POST_VIDEO) 완료 → 여기에 videoKey + frameId",
         "operationId": "PostsController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "재시도해도 한 번만 만들어지게(8~128자, 24시간)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1454,6 +1464,15 @@
             "name": "id",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "재시도해도 댓글이 한 번만 달리게",
+            "required": false,
             "schema": {
               "type": "string"
             }

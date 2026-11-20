@@ -100,7 +100,49 @@ hot 점수 = (좋아요×2 + 댓글×3 + 조회×0.1) / (지난 시간 + 2)^1.5 
 
 `render.yaml` → Render Dashboard > New > Blueprint. API(starter) + Postgres(basic). `GOOGLE_CLIENT_ID`, `S3_*`, `PUBLIC_MEDIA_BASE_URL`은 대시보드에서 입력. 시작할 때 `prisma migrate deploy`, 헬스체크 `/health`. 도메인: Settings > Custom Domains에 `api.moviaapp.xyz`.
 
-## 7. 아직 안 한 것
+## 7. 동시성: 같은 요청이 한꺼번에 와도 맞게
+
+실제 앱에서는 더블 탭, 네트워크 재시도, 워커 여러 대 때문에 같은 요청이 동시에 옵니다. 숫자와 상태가 틀어지지 않게 한 것:
+
+| 상황 | 처리 | 확인한 테스트 |
+|---|---|---|
+| 좋아요·저장·팔로우를 여러 번 동시에 | 행은 `ON CONFLICT DO NOTHING`(createMany skipDuplicates), 숫자는 **실제로 넣은 경우만 같은 트랜잭션에서** `+1`. 409 없이 항상 200 | 같은 사람 50번 → 1, 20명 → 20, 좋아요·취소 80번 섞어도 숫자 = 실제 행 수 |
+| 댓글 삭제 두 번 | `UPDATE … WHERE deletedAt IS NULL`로 이긴 요청만 `commentCount −1` | 10번 동시 삭제 → 1번만 감소 |
+| 조회수 | DB에서 `viewCount = viewCount + 1` | 100번 동시 → 정확히 +100 |
+| 숫자가 음수 | DB `CHECK (likeCount >= 0 …)` 제약으로 쓰기 자체를 막음 | — |
+| 워커 여러 대가 작업 가져가기 | `SELECT … FOR UPDATE SKIP LOCKED` + **임대(leaseUntil, 기본 15분)**. 워커가 죽으면 임대가 끝난 뒤 다른 워커가 다시 가져가고, 3번 다 쓰면 FAILED | 작업 5개·워커 12대 → 서로 다른 5개, 임대 만료 → 재시도 → FAILED |
+| 작업 완료를 두 번 보냄 | `RUNNING → DONE`을 이긴 요청만 프레임 READY·알림, 나머지는 `alreadyDone: true` | 동시 2번 → 알림 1개 |
+| 업로드 complete 두 번 | 상태 기계 `CREATED/UPLOADING → (COMPLETING) → COMPLETED`, 저장소 합치기는 이긴 요청만 | 멀티파트 complete 5번 동시 → 저장소 호출 1번 |
+| 게시물·댓글 POST 재시도 | `Idempotency-Key` 헤더(8~128자). 같은 키·같은 내용이면 처음 응답 그대로(`Idempotent-Replayed: true`), 다른 내용이면 422, 처리 중이면 409, 실패한 요청의 키는 다시 사용 가능. 24시간 보관 | 같은 키 5번 동시 → 게시물 1개 |
+| 두 기기에서 같은 글 수정 | 응답의 `version`을 PATCH에 보내면, 그 사이 바뀐 경우 409 `VERSION_CONFLICT` | 같은 version 10번 동시 → 1번만 성공 |
+| 목록을 넘기는 중 새 글 | 커서 페이지(마지막 id, 팔로워 목록은 시각+id 키셋) — 오프셋을 쓰지 않아 겹치거나 빠지지 않음 | 1쪽 본 뒤 새 글 4개 → 원래 23개 모두, 중복 0 |
+| 너무 많은 요청 | 로그인 사용자는 **사용자 단위**, 손님은 IP 단위. 좋아요·저장·팔로우 60/분, 댓글 20/분, 게시물 10/분, 로그인 20/분 | 같은 사용자 4번째 429, 같은 IP의 다른 사용자는 통과 |
+| 배포·재시작 | SIGTERM → 헬스체크 503(새 요청 안 받음) → `SHUTDOWN_DRAIN_MS`(기본 5초) 동안 진행 중 요청 마무리 → DB 연결 닫음. keep-alive 65초(프록시보다 길게) | 헬스체크 503 테스트, 실제 SIGTERM 로그 |
+| DB 연결 수 | `DATABASE_URL`에 없으면 `connection_limit=DB_POOL_SIZE(기본 10)&pool_timeout=10` | 단위 테스트 |
+
+## 8. 테스트
+
+```bash
+npm test            # 단위 + e2e + 커버리지(기준 미달이면 실패)
+npm run test:unit   # DB 없이
+npm run test:e2e    # Postgres 필요(TEST_DATABASE_URL, 기본 localhost:55432/movia_test)
+```
+- e2e는 실행마다 새 스키마(`e2e_<시각>`)를 만들어 마이그레이션하고 끝나면 지움 — 기존 데이터는 건드리지 않음
+- 파일: `test/app.e2e-spec.ts`(화면 흐름), `test/concurrency.e2e-spec.ts`(동시성), `test/edge.e2e-spec.ts`(인증·입력·페이지·종료), `test/ratelimit.e2e-spec.ts`(요청 수 제한), `src/**/*.spec.ts`(단위)
+- 결과(2026-11-20): **66개 통과**, 커버리지 줄 89.9% · 구문 87.6% · 함수 79.1% · 분기 69.7% (기준: 줄·구문 80%, 함수 70%, 분기 60%)
+
+### 부하 테스트(k6)
+```bash
+# 서버는 요청 제한을 풀고: RATE_LIMIT_MULTIPLIER=1000 RATE_LIMIT_PER_MIN=1000000 npm start
+docker run --rm -i --network host -e BASE=http://localhost:3000 grafana/k6 run - < k6/feeds.js
+docker run --rm -i --network host -e BASE=http://localhost:3000 -e VUS=40 grafana/k6 run - < k6/like-burst.js
+```
+| 스크립트 | 내용 | 로컬 결과(4코어, 시드 데이터) |
+|---|---|---|
+| `k6/feeds.js` | 0→50명, 40초: hot·추천·영상 상세 | 6,162요청, 오류 0%, p95 9.2ms |
+| `k6/like-burst.js` | 40명이 같은 영상에 15번씩 동시에 좋아요(600요청) | likeCount 정확히 +40, 오류 0%, p95 321ms |
+
+## 9. 아직 안 한 것
 
 - 영상 서버 변환(webm→mp4 720p)·썸네일 자동 생성은 워커 쪽에서 할 일
 - 관리자 화면(신고 처리), 마일리지, 프리미엄 결제는 나중(프리미엄은 `GET /me`의 `premium.comingSoon`)

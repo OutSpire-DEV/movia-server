@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, ForbiddenException, HttpCode, Injectable, Module, NotFoundException, Param, Post } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, HttpCode, Injectable, Module, NotFoundException, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
@@ -82,8 +82,17 @@ export class UploadsService {
       const head = await this.storage.head(s.key);
       if (!head) throw new BadRequestException('저장소에 파일이 없습니다. PUT이 끝났는지 확인하세요');
     }
-    await this.prisma.uploadSession.update({ where: { id }, data: { status: 'COMPLETED', completedAt: new Date() } });
+    // 상태 기계: CREATED → COMPLETED 한 번만. 두 번째 호출은 아무것도 바꾸지 않고 같은 답
+    const r = await this.prisma.uploadSession.updateMany({ where: { id, status: 'CREATED' }, data: { status: 'COMPLETED', completedAt: new Date() } });
+    if (!r.count) return this.settled(id);
     return { uploadId: id, key: s.key, status: 'COMPLETED' };
+  }
+
+  /** 이미 끝난 업로드에 다시 complete가 오면: COMPLETED면 같은 답(멱등), ABORTED면 409 */
+  private async settled(id: string) {
+    const s = await this.prisma.uploadSession.findUniqueOrThrow({ where: { id } });
+    if (s.status === 'COMPLETED') return { uploadId: id, key: s.key, status: 'COMPLETED', alreadyCompleted: true };
+    throw new ConflictException({ code: 'UPLOAD_STATE', message: `이 업로드는 ${s.status} 상태라 완료할 수 없습니다` });
   }
 
   async createMultipart(userId: string, dto: MultipartCreateDto) {
@@ -110,17 +119,37 @@ export class UploadsService {
 
   async completeMultipart(userId: string, id: string, dto: CompleteMultipartDto) {
     const s = await this.own(userId, id);
-    if (!s.uploadId || s.status !== 'UPLOADING') throw new BadRequestException('진행 중인 멀티파트 업로드가 아닙니다');
+    if (!s.uploadId) throw new BadRequestException('멀티파트 업로드가 아닙니다');
     if (dto.parts.length !== s.partCount) throw new BadRequestException(`조각 ${s.partCount}개가 모두 필요합니다(받은 것 ${dto.parts.length}개)`);
-    await this.storage.completeMultipart(s.key, s.uploadId, dto.parts);
-    await this.prisma.uploadSession.update({ where: { id }, data: { status: 'COMPLETED', completedAt: new Date() } });
+    const nums = new Set(dto.parts.map((p) => p.partNumber));
+    if (nums.size !== dto.parts.length || [...nums].some((n) => n < 1 || n > (s.partCount ?? 0))) throw new BadRequestException('조각 번호가 겹치거나 범위 밖입니다');
+    // UPLOADING → COMPLETING을 먼저 차지한 요청만 저장소 합치기를 부름(동시에 두 번 와도 한 번만)
+    const claim = await this.prisma.uploadSession.updateMany({ where: { id, status: 'UPLOADING' }, data: { status: 'COMPLETING' } });
+    if (!claim.count) {
+      const cur = await this.prisma.uploadSession.findUniqueOrThrow({ where: { id } });
+      if (cur.status === 'COMPLETING') throw new ConflictException({ code: 'UPLOAD_COMPLETING', message: '합치는 중입니다. 잠시 뒤 다시 확인하세요' });
+      return this.settled(id);
+    }
+    try {
+      await this.storage.completeMultipart(s.key, s.uploadId, [...dto.parts].sort((a, b) => a.partNumber - b.partNumber));
+    } catch (e) {
+      await this.prisma.uploadSession.updateMany({ where: { id, status: 'COMPLETING' }, data: { status: 'UPLOADING' } });
+      throw e;
+    }
+    await this.prisma.uploadSession.updateMany({ where: { id, status: 'COMPLETING' }, data: { status: 'COMPLETED', completedAt: new Date() } });
     return { uploadId: id, key: s.key, status: 'COMPLETED' };
   }
 
   async abort(userId: string, id: string) {
     const s = await this.own(userId, id);
-    if (s.uploadId && s.status === 'UPLOADING') await this.storage.abortMultipart(s.key, s.uploadId);
-    await this.prisma.uploadSession.update({ where: { id }, data: { status: 'ABORTED' } });
+    // 끝난 업로드는 취소 불가, 이미 취소된 것은 같은 답
+    const r = await this.prisma.uploadSession.updateMany({ where: { id, status: { in: ['CREATED', 'UPLOADING'] } }, data: { status: 'ABORTED' } });
+    if (!r.count) {
+      const cur = await this.prisma.uploadSession.findUniqueOrThrow({ where: { id } });
+      if (cur.status === 'ABORTED') return { uploadId: id, status: 'ABORTED', alreadyAborted: true };
+      throw new ConflictException({ code: 'UPLOAD_STATE', message: `이 업로드는 ${cur.status} 상태라 취소할 수 없습니다` });
+    }
+    if (s.uploadId) await this.storage.abortMultipart(s.key, s.uploadId).catch(() => undefined); // 저장소 수명 규칙이 남은 조각을 지움
     return { uploadId: id, status: 'ABORTED' };
   }
 

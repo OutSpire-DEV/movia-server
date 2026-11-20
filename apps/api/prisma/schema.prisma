@@ -72,6 +72,7 @@ enum UploadKind {
 enum UploadStatus {
   CREATED
   UPLOADING
+  COMPLETING
   COMPLETED
   ABORTED
 }
@@ -174,6 +175,8 @@ model Frame {
   song           Song?       @relation(fields: [songId], references: [id])
   tags           String[]
   useCount       Int         @default(0)
+  /// 낙관적 동시성: 수정할 때마다 +1, PATCH에 version을 보내면 다를 때 409
+  version        Int         @default(1)
   createdAt      DateTime    @default(now())
   publishedAt    DateTime?
   posts          Post[]
@@ -200,6 +203,8 @@ model Post {
   commentCount Int        @default(0)
   saveCount    Int        @default(0)
   viewCount    Int        @default(0)
+  /// 낙관적 동시성: 수정할 때마다 +1
+  version      Int        @default(1)
   createdAt    DateTime   @default(now())
   deletedAt    DateTime?
   likes        Like[]
@@ -305,7 +310,26 @@ model ProcessingJob {
   result      Json?
   createdAt   DateTime  @default(now())
   startedAt   DateTime?
+  /// 워커가 이 시각까지 끝내지 못하면 다른 워커가 다시 가져감(임대 만료)
+  leaseUntil  DateTime?
   finishedAt  DateTime?
 
   @@index([status, createdAt])
+  @@index([status, leaseUntil])
+}
+
+/// 같은 Idempotency-Key로 다시 보낸 POST는 처음 응답을 그대로 돌려줌(24시간)
+model IdempotencyKey {
+  userId      String
+  key         String   @db.VarChar(128)
+  method      String   @db.VarChar(8)
+  path        String   @db.VarChar(200)
+  requestHash String   @db.VarChar(64)
+  status      String   @db.VarChar(12)
+  statusCode  Int?
+  response    Json?
+  createdAt   DateTime @default(now())
+
+  @@id([userId, key])
+  @@index([createdAt])
 }

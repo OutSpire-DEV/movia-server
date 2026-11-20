@@ -24,6 +24,7 @@ export function toPost(p: any) {
     commentCount: p.commentCount,
     saveCount: p.saveCount,
     viewCount: p.viewCount,
+    version: p.version,
     createdAt: p.createdAt,
     user: p.user ? { ...p.user, avatarUrl: mediaUrl(p.user.avatarUrl) } : undefined,
     frame: p.frame
@@ -46,6 +47,7 @@ export function toFrame(f: any) {
     layout: f.layout,
     tags: f.tags,
     useCount: f.useCount,
+    version: f.version,
     publishedAt: f.publishedAt,
     createdAt: f.createdAt,
     creator: f.creator ? { id: f.creator.id, handle: f.creator.handle, displayName: f.creator.displayName, avatarUrl: mediaUrl(f.creator.avatarUrl) } : undefined,

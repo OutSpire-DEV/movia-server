@@ -41,3 +41,14 @@ export function offsetFrom(cursor?: string) {
 export function offsetCursor(n: number) {
   return Buffer.from(String(n)).toString('base64url');
 }
+
+/** 키셋 커서: (시각, id)를 base64url로. 잘못된 값이면 null(첫 쪽부터) */
+export function encodeKeyset(at: Date, id: string) {
+  return Buffer.from(`${at.toISOString()}|${id}`).toString('base64url');
+}
+export function decodeKeyset(cursor?: string): { at: Date; id: string } | null {
+  if (!cursor) return null;
+  const [iso, id] = Buffer.from(cursor, 'base64url').toString().split('|');
+  const at = new Date(iso);
+  return id && !Number.isNaN(at.getTime()) ? { at, id } : null;
+}

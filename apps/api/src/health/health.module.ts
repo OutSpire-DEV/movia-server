@@ -2,18 +2,19 @@ import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/co
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { Public } from '../common/decorators';
-import { PrismaService } from '../common/prisma.service';
+import { PrismaService, ShutdownState } from '../common/prisma.service';
 
 @ApiTags('health')
 @Controller('health')
 @Public()
 @SkipThrottle()
 export class HealthController {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, private shutdown: ShutdownState) {}
 
   @Get()
   @ApiOperation({ summary: '헬스체크(Render healthCheckPath)', description: 'DB까지 확인' })
   async health() {
+    if (this.shutdown.draining) throw new ServiceUnavailableException('종료 중');
     try {
       await this.prisma.$queryRaw`SELECT 1`;
     } catch {

@@ -1,7 +1,7 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsNumber, IsObject, IsOptional, IsString, Length, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Length, Max, Min, ValidateNested } from 'class-validator';
 import { AuthUser, CurrentUser, Public } from '../common/decorators';
 import { CursorQuery, cursorArgs, page } from '../common/pagination';
 import { PrismaService } from '../common/prisma.service';
@@ -32,6 +32,8 @@ export class CreateFrameDto {
 }
 
 export class UpdateFrameDto {
+  /** 낙관적 동시성: 받은 version을 보내면 그 사이 바뀌었을 때 409 */
+  @IsOptional() @IsInt() @Min(1) version?: number;
   @IsOptional() @IsString() @Length(1, 60) title?: string;
   @IsOptional() @IsString() @Length(0, 300) description?: string;
   @IsOptional() @IsString() songId?: string;
@@ -92,8 +94,13 @@ export class FramesService {
 
   async update(userId: string, id: string, dto: UpdateFrameDto) {
     await this.own(userId, id);
-    const f = await this.prisma.frame.update({ where: { id }, data: { ...dto, layout: dto.layout as any }, include: { creator: true, song: true } });
-    return toFrame(f);
+    const { version, ...data } = dto;
+    const r = await this.prisma.frame.updateMany({
+      where: { id, ...(version !== undefined ? { version } : {}) },
+      data: { ...data, layout: data.layout as any, version: { increment: 1 } },
+    });
+    if (!r.count) throw new ConflictException({ code: 'VERSION_CONFLICT', message: '다른 곳에서 먼저 고쳤습니다. 새로 불러온 뒤 다시 고치세요' });
+    return toFrame(await this.prisma.frame.findUniqueOrThrow({ where: { id }, include: { creator: true, song: true } }));
   }
 
   async publish(userId: string, id: string) {

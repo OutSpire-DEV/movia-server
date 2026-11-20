@@ -1,4 +1,4 @@
-import { BadRequestException, Body, CanActivate, Controller, ExecutionContext, Get, HttpCode, Injectable, Module, NotFoundException, Param, Post, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, CanActivate, ConflictException, Controller, ExecutionContext, Get, HttpCode, Injectable, Module, NotFoundException, Param, Post, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { IsInt, IsOptional, IsString, Length, Min } from 'class-validator';
@@ -31,7 +31,12 @@ export class FailJobDto {
   @IsString() @Length(1, 1000) reason!: string;
 }
 
-const MAX_ATTEMPTS = 3;
+export const MAX_ATTEMPTS = 3;
+/** 워커가 이 시간 안에 complete/fail을 못 보내면(죽었거나 멈춤) 다른 워커가 다시 가져감 */
+export const leaseSeconds = () => Number(process.env.JOB_LEASE_SECONDS ?? 900);
+
+/** 실패 뒤 다시 큐에 넣을지(시도 횟수 기준) */
+export const shouldRetry = (attempts: number, max = MAX_ATTEMPTS) => attempts < max;
 
 @Injectable()
 export class JobsService {
@@ -39,9 +44,23 @@ export class JobsService {
 
   /** 가장 오래된 QUEUED 작업 하나를 RUNNING으로(여러 워커가 동시에 와도 하나만 가져감) */
   async claim() {
+    const lease = leaseSeconds();
+    // 임대가 끝났는데 시도 횟수를 다 쓴 작업은 FAILED로(프레임도)
+    await this.prisma.$transaction(async (tx) => {
+      const dead = await tx.$queryRaw<{ id: string; frameId: string }[]>`
+        UPDATE "ProcessingJob" SET status = 'FAILED', "finishedAt" = now(), "lastError" = COALESCE("lastError", '') || ' [lease expired]'
+        WHERE status = 'RUNNING' AND "leaseUntil" < now() AND attempts >= ${MAX_ATTEMPTS}
+        RETURNING id, "frameId"`;
+      if (dead.length) await tx.frame.updateMany({ where: { id: { in: dead.map((d) => d.frameId) } }, data: { status: 'FAILED' } });
+    });
+    // QUEUED 또는 임대가 끝난 RUNNING 하나를 잠그고 가져감. SKIP LOCKED라 워커 여러 개가 동시에 와도 서로 다른 작업
     const rows = await this.prisma.$queryRaw<{ id: string; frameId: string }[]>`
-      UPDATE "ProcessingJob" SET status = 'RUNNING', "startedAt" = now(), attempts = attempts + 1
-      WHERE id = (SELECT id FROM "ProcessingJob" WHERE status = 'QUEUED' ORDER BY "createdAt" LIMIT 1 FOR UPDATE SKIP LOCKED)
+      UPDATE "ProcessingJob" SET status = 'RUNNING', "startedAt" = now(), attempts = attempts + 1,
+        "leaseUntil" = now() + make_interval(secs => ${lease})
+      WHERE id = (
+        SELECT id FROM "ProcessingJob"
+        WHERE status = 'QUEUED' OR (status = 'RUNNING' AND "leaseUntil" < now() AND attempts < ${MAX_ATTEMPTS})
+        ORDER BY "createdAt" LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING id, "frameId"`;
     if (!rows.length) return null;
     const job = rows[0];
@@ -65,27 +84,41 @@ export class JobsService {
   private async running(id: string) {
     const j = await this.prisma.processingJob.findUnique({ where: { id }, include: { frame: { include: { creator: true } } } });
     if (!j) throw new NotFoundException('작업을 찾을 수 없습니다');
-    if (j.status !== 'RUNNING') throw new BadRequestException(`RUNNING 상태가 아닙니다(${j.status})`);
+    if (j.status !== 'RUNNING') throw new ConflictException({ code: 'JOB_STATE', message: `RUNNING 상태가 아닙니다(${j.status})` });
     return j;
   }
 
   async complete(id: string, dto: CompleteJobDto) {
-    const j = await this.running(id);
-    await this.prisma.$transaction([
-      this.prisma.processingJob.update({ where: { id }, data: { status: 'DONE', finishedAt: new Date(), result: dto as any } }),
-      this.prisma.frame.update({ where: { id: j.frameId }, data: { status: 'READY', alphaVideoKey: dto.alphaKey, thumbnailKey: dto.thumbKey, durationMs: dto.durationMs } }),
-    ]);
-    await this.noti.notify(j.frame.creator.userId, null, 'FRAME_READY', { frameId: j.frameId });
+    const j0 = await this.prisma.processingJob.findUnique({ where: { id }, include: { frame: { include: { creator: true } } } });
+    if (!j0) throw new NotFoundException('작업을 찾을 수 없습니다');
+    // RUNNING → DONE을 이긴 요청만 프레임을 READY로 바꾸고 알림(재전송·중복 호출은 같은 답)
+    const won = await this.prisma.$transaction(async (tx) => {
+      const r = await tx.processingJob.updateMany({ where: { id, status: 'RUNNING' }, data: { status: 'DONE', finishedAt: new Date(), leaseUntil: null, result: dto as any } });
+      if (!r.count) return false;
+      await tx.frame.update({ where: { id: j0.frameId }, data: { status: 'READY', alphaVideoKey: dto.alphaKey, thumbnailKey: dto.thumbKey, durationMs: dto.durationMs } });
+      return true;
+    });
+    if (!won) {
+      const cur = await this.prisma.processingJob.findUniqueOrThrow({ where: { id } });
+      if (cur.status === 'DONE') return { jobId: id, status: 'DONE', alreadyDone: true };
+      throw new ConflictException({ code: 'JOB_STATE', message: `RUNNING 상태가 아닙니다(${cur.status})` });
+    }
+    await this.noti.notify(j0.frame.creator.userId, null, 'FRAME_READY', { frameId: j0.frameId });
     return { jobId: id, status: 'DONE' };
   }
 
   async fail(id: string, dto: FailJobDto) {
     const j = await this.running(id);
-    const retry = j.attempts < MAX_ATTEMPTS;
-    await this.prisma.$transaction([
-      this.prisma.processingJob.update({ where: { id }, data: { status: retry ? 'QUEUED' : 'FAILED', lastError: dto.reason, finishedAt: retry ? null : new Date() } }),
-      ...(retry ? [] : [this.prisma.frame.update({ where: { id: j.frameId }, data: { status: 'FAILED' } })]),
-    ]);
+    const retry = shouldRetry(j.attempts);
+    const ok = await this.prisma.$transaction(async (tx) => {
+      const r = await tx.processingJob.updateMany({
+        where: { id, status: 'RUNNING' },
+        data: { status: retry ? 'QUEUED' : 'FAILED', lastError: dto.reason, leaseUntil: null, finishedAt: retry ? null : new Date() },
+      });
+      if (r.count && !retry) await tx.frame.update({ where: { id: j.frameId }, data: { status: 'FAILED' } });
+      return r.count > 0;
+    });
+    if (!ok) throw new ConflictException({ code: 'JOB_STATE', message: '이미 다른 상태로 바뀐 작업입니다' });
     return { jobId: id, status: retry ? 'QUEUED' : 'FAILED', attempts: j.attempts };
   }
 }

@@ -1,6 +1,9 @@
-import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { perMin } from '../common/limits';
+import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { ApiHeader } from '@nestjs/swagger';
+import { Idempotent } from '../common/idempotency';
 import { ReportTarget, Visibility } from '@prisma/client';
 import { IsEnum, IsInt, IsOptional, IsString, Length, Min } from 'class-validator';
 import { AuthUser, CurrentUser, Public } from '../common/decorators';
@@ -25,6 +28,8 @@ export class CreatePostDto {
 }
 
 export class UpdatePostDto {
+  /** 받은 version을 그대로 보내면, 그 사이 다른 기기에서 고쳤을 때 409(덮어쓰기 방지). 비우면 확인 안 함 */
+  @IsOptional() @IsInt() @Min(1) version?: number;
   @IsOptional() @IsString() @Length(1, 60) title?: string;
   @IsOptional() @IsString() @Length(0, 500) caption?: string;
   @IsOptional() @IsEnum(Visibility) visibility?: Visibility;
@@ -73,7 +78,12 @@ export class PostsService {
     const p = await this.prisma.post.findUnique({ where: { id } });
     if (!p || p.deletedAt) throw new NotFoundException('영상을 찾을 수 없습니다');
     if (p.userId !== userId) throw new ForbiddenException('내 영상이 아닙니다');
-    await this.prisma.post.update({ where: { id }, data: dto });
+    const { version, ...data } = dto;
+    const r = await this.prisma.post.updateMany({
+      where: { id, deletedAt: null, ...(version !== undefined ? { version } : {}) },
+      data: { ...data, version: { increment: 1 } },
+    });
+    if (!r.count) throw new ConflictException({ code: 'VERSION_CONFLICT', message: '다른 곳에서 먼저 고쳤습니다. 새로 불러온 뒤 다시 고치세요' });
     return this.get(id, userId);
   }
 
@@ -81,7 +91,7 @@ export class PostsService {
     const p = await this.prisma.post.findUnique({ where: { id } });
     if (!p || p.deletedAt) throw new NotFoundException('영상을 찾을 수 없습니다');
     if (p.userId !== user.id && user.role !== 'ADMIN') throw new ForbiddenException('내 영상이 아닙니다');
-    await this.prisma.post.update({ where: { id }, data: { deletedAt: new Date() } });
+    await this.prisma.post.updateMany({ where: { id, deletedAt: null }, data: { deletedAt: new Date() } });
     return { deleted: true };
   }
 
@@ -93,30 +103,38 @@ export class PostsService {
 
   async like(userId: string, id: string) {
     const p = await this.visible(id, userId);
-    const created = await this.prisma.like.createMany({ data: [{ userId, postId: id }], skipDuplicates: true });
-    if (created.count) {
-      await this.prisma.post.update({ where: { id }, data: { likeCount: { increment: 1 } } });
-      await this.noti.notify(p.userId, userId, 'LIKE', { postId: id });
-    }
+    // 같은 사람이 동시에 50번 눌러도: 행은 ON CONFLICT DO NOTHING으로 하나, 숫자는 실제로 넣은 경우만 같은 트랜잭션에서 +1
+    const added = await this.prisma.$transaction(async (tx) => {
+      const r = await tx.like.createMany({ data: [{ userId, postId: id }], skipDuplicates: true });
+      if (r.count) await tx.post.update({ where: { id }, data: { likeCount: { increment: r.count } } });
+      return r.count;
+    });
+    if (added) await this.noti.notify(p.userId, userId, 'LIKE', { postId: id });
     return this.counts(id, true, undefined);
   }
 
   async unlike(userId: string, id: string) {
-    const r = await this.prisma.like.deleteMany({ where: { userId, postId: id } });
-    if (r.count) await this.prisma.post.update({ where: { id }, data: { likeCount: { decrement: 1 } } });
+    await this.prisma.$transaction(async (tx) => {
+      const r = await tx.like.deleteMany({ where: { userId, postId: id } });
+      if (r.count) await tx.post.update({ where: { id }, data: { likeCount: { decrement: r.count } } });
+    });
     return this.counts(id, false, undefined);
   }
 
   async save(userId: string, id: string) {
     await this.visible(id, userId);
-    const created = await this.prisma.save.createMany({ data: [{ userId, postId: id }], skipDuplicates: true });
-    if (created.count) await this.prisma.post.update({ where: { id }, data: { saveCount: { increment: 1 } } });
+    await this.prisma.$transaction(async (tx) => {
+      const r = await tx.save.createMany({ data: [{ userId, postId: id }], skipDuplicates: true });
+      if (r.count) await tx.post.update({ where: { id }, data: { saveCount: { increment: r.count } } });
+    });
     return this.counts(id, undefined, true);
   }
 
   async unsave(userId: string, id: string) {
-    const r = await this.prisma.save.deleteMany({ where: { userId, postId: id } });
-    if (r.count) await this.prisma.post.update({ where: { id }, data: { saveCount: { decrement: 1 } } });
+    await this.prisma.$transaction(async (tx) => {
+      const r = await tx.save.deleteMany({ where: { userId, postId: id } });
+      if (r.count) await tx.post.update({ where: { id }, data: { saveCount: { decrement: r.count } } });
+    });
     return this.counts(id, undefined, false);
   }
 
@@ -153,10 +171,11 @@ export class PostsService {
     if (!c || c.deletedAt) throw new NotFoundException('댓글을 찾을 수 없습니다');
     // 댓글 쓴 사람, 영상 주인, 관리자만
     if (c.userId !== user.id && c.post.userId !== user.id && user.role !== 'ADMIN') throw new ForbiddenException('지울 수 없습니다');
-    await this.prisma.$transaction([
-      this.prisma.comment.update({ where: { id: commentId }, data: { deletedAt: new Date() } }),
-      this.prisma.post.update({ where: { id: c.postId }, data: { commentCount: { decrement: 1 } } }),
-    ]);
+    // 동시에 두 번 지워도 숫자는 한 번만 줄어듦
+    await this.prisma.$transaction(async (tx) => {
+      const r = await tx.comment.updateMany({ where: { id: commentId, deletedAt: null }, data: { deletedAt: new Date() } });
+      if (r.count) await tx.post.update({ where: { id: c.postId }, data: { commentCount: { decrement: 1 } } });
+    });
     return { deleted: true };
   }
 
@@ -173,6 +192,9 @@ export class PostsController {
   constructor(private svc: PostsService) {}
 
   @Post('posts')
+  @Idempotent()
+  @Throttle(perMin(10))
+  @ApiHeader({ name: 'Idempotency-Key', required: false, description: '재시도해도 한 번만 만들어지게(8~128자, 24시간)' })
   @ApiOperation({ summary: '챌린지 영상 올리기', description: '순서: 업로드(POST_VIDEO) 완료 → 여기에 videoKey + frameId' })
   create(@CurrentUser() u: AuthUser, @Body() dto: CreatePostDto) {
     return this.svc.create(u.id, dto);
@@ -200,7 +222,7 @@ export class PostsController {
   @Public()
   @Post('posts/:id/view')
   @HttpCode(200)
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Throttle(perMin(30))
   @ApiOperation({ summary: '조회수 +1', description: '영상 재생이 시작될 때 한 번' })
   view(@Param('id') id: string) {
     return this.svc.view(id);
@@ -208,6 +230,7 @@ export class PostsController {
 
   @Post('posts/:id/like')
   @HttpCode(200)
+  @Throttle(perMin(60))
   @ApiOperation({ summary: '좋아요' })
   like(@CurrentUser() u: AuthUser, @Param('id') id: string) {
     return this.svc.like(u.id, id);
@@ -221,6 +244,7 @@ export class PostsController {
 
   @Post('posts/:id/save')
   @HttpCode(200)
+  @Throttle(perMin(60))
   @ApiOperation({ summary: '저장' })
   save(@CurrentUser() u: AuthUser, @Param('id') id: string) {
     return this.svc.save(u.id, id);
@@ -240,7 +264,9 @@ export class PostsController {
   }
 
   @Post('posts/:id/comments')
-  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Idempotent()
+  @Throttle(perMin(20))
+  @ApiHeader({ name: 'Idempotency-Key', required: false, description: '재시도해도 댓글이 한 번만 달리게' })
   @ApiOperation({ summary: '댓글 쓰기' })
   comment(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: CommentDto) {
     return this.svc.comment(u.id, id, dto);

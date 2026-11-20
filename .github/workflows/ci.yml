@@ -31,5 +31,16 @@ jobs:
           cache-dependency-path: apps/api/package-lock.json
       - run: npm ci
       - run: npx prisma generate
+      - run: npx tsc --noEmit
       - run: npm run build
+      # 단위 + e2e(동시성 경쟁 테스트 포함) + 커버리지 기준(줄 80%) 미달이면 실패
       - run: npm test
+      - name: 커버리지 요약
+        if: always()
+        run: cat coverage/coverage-summary.json | head -c 600 && echo
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: apps/api/coverage/lcov-report
+          retention-days: 7

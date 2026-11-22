@@ -1,0 +1,11 @@
+{
+  "name": "@movia/edl",
+  "version": "0.1.0",
+  "description": "MOVIA 편집 내용(EDL) 코어: 타임라인 계산·편집 동작·키프레임·ffmpeg 렌더 그래프. 의존성 없음",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": { ".": "./src/index.js", "./ffmpeg": "./src/ffmpeg.js", "./schema": "./schema/edl.schema.json" },
+  "scripts": { "test": "node --test test/*.test.js" },
+  "license": "UNLICENSED",
+  "private": true
+}

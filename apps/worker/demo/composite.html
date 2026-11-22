@@ -5,89 +5,200 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MOVIA 합성 데모</title>
 <style>
-  body { margin: 0; background: #111; color: #eee; font-family: system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; }
-  canvas { width: min(92vw, 405px); aspect-ratio: 9 / 16; background: #000; border-radius: 12px; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
-  button, label { background: #2a2a2a; color: #eee; border: 1px solid #444; border-radius: 8px; padding: 8px 12px; font-size: 15px; cursor: pointer; }
+  :root { --bg: #f4f3ef; --ink: #161616; --muted: #5b5b57; --line: #cfcdc4; --accent: #0b7a52; --panel: #ffffff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Pretendard", "Noto Sans KR", system-ui, sans-serif; }
+  main { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 380px); gap: 28px; padding: 20px 16px; justify-content: center; }
+  @media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } }
+  canvas { width: 100%; aspect-ratio: 9 / 16; background: #000; border-radius: 6px; display: block; }
+  h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  p.sub { margin: 0 0 16px; color: var(--muted); font-size: 15px; }
+  fieldset { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 12px 0; }
+  legend { font-weight: 700; font-size: 15px; padding: 0 0 6px; }
+  .row { display: grid; grid-template-columns: 112px 1fr 44px; align-items: center; gap: 10px; min-height: 40px; font-size: 15px; }
+  .row output { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  select, button, .file { font: inherit; font-size: 15px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--ink); background: var(--panel); color: var(--ink); border-radius: 4px; cursor: pointer; }
+  button.primary { background: var(--ink); color: #fff; }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  .stats { font: 13px/1.6 ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; margin: 8px 0 0; }
+  .file input { display: none; }
 </style>
 </head>
 <body>
 <!--
-  MOVIA 촬영 화면의 핵심만 떼어 낸 데모.
-  - 뒤: 사용자 카메라(사용자 + 사용자 배경 그대로)
+  MOVIA 촬영 화면 데모 (11/22 조화 기능 추가)
+  - 뒤: 사용자 카메라(또는 시험용 영상/사진 파일)
   - 앞: 워커가 만든 alpha_stacked.mp4 (위 절반 = 크리에이터 색, 아래 절반 = 투명도)
-  - WebGL 셰이더가 두 장면을 한 번에 합쳐 그림 → 사파리·크롬 모두 동작
-  - 녹화: canvas.captureStream() + MediaRecorder (크롬 webm, 사파리 mp4)
-  프론트(React)에서는 이 파일의 drawFrame() 부분을 그대로 옮겨 쓰면 됨.
+  - harmony.js가 두 화면의 색·밝기·선명도·노이즈·조명 방향 통계를 몇 프레임마다 구해 셰이더에 넘김
+  - 셰이더: LAB 색 맞추기(방향 선택) · 라이트 랩 · 블러/그레인 맞추기 · 접지 그림자 · 조명 방향 · LUT
+  - 녹화: canvas.captureStream() + MediaRecorder
+  URL로 바로 열기(시험·스크린숏용): composite.html?cam=cam.mp4&frame=alpha_stacked.mp4&split=1
 -->
-<canvas id="c" width="720" height="1280"></canvas>
-<div class="row">
-  <label>프레임 영상(alpha_stacked.mp4) <input id="file" type="file" accept="video/mp4" hidden></label>
-  <button id="start">카메라 켜기</button>
-  <button id="flip">좌우 반전</button>
-  <button id="rec">녹화</button>
-</div>
-<p id="msg"></p>
-<video id="cam" playsinline muted hidden></video>
+<main>
+  <section>
+    <canvas id="c" width="720" height="1280"></canvas>
+    <div class="btns">
+      <button id="start" class="primary">카메라 켜기</button>
+      <label class="file">시험 영상·사진 <input id="camfile" type="file" accept="video/*,image/*"></label>
+      <label class="file">프레임 영상 <input id="file" type="file" accept="video/mp4,video/webm"></label>
+      <button id="rec">녹화</button>
+    </div>
+    <p id="msg" class="sub"></p>
+  </section>
+  <section>
+    <h1>합성 보정</h1>
+    <p class="sub">프레임(크리에이터)과 내 카메라 화면의 색·빛·화질을 맞춥니다. 숫자는 자동으로 잰 값을 기준으로 한 세기입니다.</p>
+    <fieldset><legend>색 맞추기</legend>
+      <div class="row"><span>맞출 쪽</span>
+        <select id="mode" style="grid-column: span 2"><option value="frameToCam">프레임을 내 화면에</option><option value="camToFrame">내 화면을 프레임에</option><option value="middle">둘 다 가운데로</option></select></div>
+      <div class="row"><span>세기</span><input id="color" type="range" min="0" max="1" step="0.05"><output></output></div>
+    </fieldset>
+    <fieldset><legend>빛</legend>
+      <div class="row"><span>라이트 랩</span><input id="wrap" type="range" min="0" max="1" step="0.05"><output></output></div>
+      <div class="row"><span>조명 방향</span><input id="light" type="range" min="0" max="1" step="0.05"><output></output></div>
+      <div class="row"><span>발밑 그림자</span><input id="shadow" type="range" min="0" max="1" step="0.05"><output></output></div>
+      <div class="row"><span>바닥 실루엣</span><input id="castShadow" type="range" min="0" max="1" step="0.05"><output></output></div>
+    </fieldset>
+    <fieldset><legend>화질</legend>
+      <div class="row"><span>흐림 맞추기</span><input id="matchBlur" type="range" min="0" max="1" step="0.05"><output></output></div>
+      <div class="row"><span>그레인 맞추기</span><input id="matchGrain" type="range" min="0" max="1" step="0.05"><output></output></div>
+    </fieldset>
+    <fieldset><legend>전체 필터(LUT)</legend>
+      <div class="row"><span>필터</span><select id="lutName" style="grid-column: span 2"><option value="">없음</option><option value="warm_film">따뜻한 필름</option><option value="cool_night">차가운 밤</option><option value="mono_soft">흑백</option><option value="punch">선명하게</option></select></div>
+      <div class="row"><span>세기</span><input id="lut" type="range" min="0" max="1" step="0.05"><output></output></div>
+    </fieldset>
+    <fieldset><legend>배치·비교</legend>
+      <div class="row"><span>가로 위치</span><input id="bx" type="range" min="0" max="0.6" step="0.01" value="0.48"><output></output></div>
+      <div class="row"><span>크기</span><input id="bs" type="range" min="0.5" max="1.1" step="0.01" value="0.88"><output></output></div>
+      <div class="btns"><button id="split">전/후 나눠 보기</button><button id="bypass">보정 끄기</button><button id="flip">좌우 반전</button><button id="reset">기본값</button></div>
+    </fieldset>
+    <pre id="stats" class="stats"></pre>
+  </section>
+</main>
+<video id="cam" playsinline muted loop hidden crossorigin="anonymous"></video>
 <video id="frame" playsinline muted loop hidden crossorigin="anonymous"></video>
-<script>
-const canvas = document.getElementById('c');
+<script type="module">
+import { DEFAULTS, StatsTracker, uniformsFrom, VERT, FRAG, parseCube, lutToStrip } from './harmony.js';
+
+const $ = id => document.getElementById(id);
+const canvas = $('c'), cam = $('cam'), frame = $('frame');
+const camImg = new Image(); camImg.crossOrigin = 'anonymous';
 const gl = canvas.getContext('webgl', { premultipliedAlpha: false, preserveDrawingBuffer: true });
-const cam = document.getElementById('cam'), frame = document.getElementById('frame');
-const msg = t => (document.getElementById('msg').textContent = t);
+const msg = t => ($('msg').textContent = t);
+const params = new URLSearchParams(location.search);
+const opt = { ...DEFAULTS };
+for (const k of Object.keys(DEFAULTS)) if (params.has(k)) opt[k] = typeof DEFAULTS[k] === 'number' ? +params.get(k) : (params.get(k) === '1' || params.get(k));
+if (params.has('split')) opt.split = params.get('split') === '1';
+let mirror = !params.has('cam');
+let camSrc = null;      // 그릴 카메라 요소(video 또는 img)
+const layout = { x: +($('bx').value), y: 0.08, w: 0.46, h: 0.88 };
 
-// 크리에이터 위치·크기(화면 비율 기준). 실제 앱에서는 Frame 데이터의 layout 값을 씀
-const layout = { x: 0.52, y: 0.08, w: 0.46, h: 0.88 };
-let mirror = true;   // 셀카처럼 사용자 화면을 좌우 반전
-
-const VS = `attribute vec2 p; varying vec2 uv;
-void main(){ uv = p * 0.5 + 0.5; uv.y = 1.0 - uv.y; gl_Position = vec4(p, 0.0, 1.0); }`;
-// 카메라를 깔고, 크리에이터 사각형 안에서만 색(위 절반)과 투명도(아래 절반)를 읽어 섞음
-const FS = `precision mediump float; varying vec2 uv;
-uniform sampler2D camTex, frameTex; uniform vec4 box; uniform float mirror, hasFrame;
-void main(){
-  vec2 cu = vec2(mirror > 0.5 ? 1.0 - uv.x : uv.x, uv.y);
-  vec3 bg = texture2D(camTex, cu).rgb;
-  vec2 f = (uv - box.xy) / box.zw;               // 크리에이터 사각형 안 좌표(0~1)
-  if (hasFrame < 0.5 || f.x < 0.0 || f.x > 1.0 || f.y < 0.0 || f.y > 1.0) { gl_FragColor = vec4(bg, 1.0); return; }
-  vec3 fg = texture2D(frameTex, vec2(f.x, f.y * 0.5)).rgb;        // 위 절반: 색
-  float a = texture2D(frameTex, vec2(f.x, 0.5 + f.y * 0.5)).r;    // 아래 절반: 투명도
-  gl_FragColor = vec4(mix(bg, fg, a), 1.0);
-}`;
-function sh(t, s){ const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; }
+function sh(t, s) { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o);
+  if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; }
 const prog = gl.createProgram();
-gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG));
 gl.linkProgram(prog); gl.useProgram(prog);
-const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
 const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-function tex(unit){ const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+function tex(unit) { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
   return t; }
-const camTex = tex(0), frameTex = tex(1);
-gl.uniform1i(gl.getUniformLocation(prog, 'camTex'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'frameTex'), 1);
+const camTex = tex(0), frameTex = tex(1), lutTex = tex(2);
 const U = n => gl.getUniformLocation(prog, n);
+gl.uniform1i(U('camTex'), 0); gl.uniform1i(U('frameTex'), 1); gl.uniform1i(U('lutTex'), 2);
+let lutSize = 0;
 
-function drawFrame(){
-  if (cam.readyState >= 2) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, camTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, cam); }
-  const has = frame.readyState >= 2;
-  if (has) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, frameTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, frame); }
-  gl.uniform4f(U('box'), layout.x, layout.y, layout.w, layout.h);
-  gl.uniform1f(U('mirror'), mirror ? 1 : 0); gl.uniform1f(U('hasFrame'), has ? 1 : 0);
-  gl.viewport(0, 0, canvas.width, canvas.height); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  requestAnimationFrame(drawFrame);
+async function loadLut(name) {
+  lutSize = 0; if (!name) return;
+  const strip = lutToStrip(parseCube(await (await fetch(`../../../assets/luts/${name}.cube`)).text()));
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, lutTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, strip.width, strip.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, strip.pixels);
+  lutSize = strip.size;
 }
 
-document.getElementById('file').onchange = e => { frame.src = URL.createObjectURL(e.target.files[0]); frame.play(); msg('프레임 영상 재생 중'); };
-document.getElementById('flip').onclick = () => (mirror = !mirror);
-document.getElementById('start').onclick = async () => {
+const tracker = new StatsTracker(160);
+let n = 0, ready = false;
+const modeNum = { frameToCam: 0, camToFrame: 1, middle: 2 };
+
+function camSize() { return camSrc ? [camSrc.videoWidth || camSrc.naturalWidth, camSrc.videoHeight || camSrc.naturalHeight] : [9, 16]; }
+
+function draw() {
+  const camOk = camSrc && (camSrc.tagName === 'IMG' ? camSrc.complete : camSrc.readyState >= 2);
+  if (camOk) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, camTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, camSrc); }
+  const has = frame.readyState >= 2;
+  if (has) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, frameTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, frame); }
+  // 통계는 6프레임마다(약 0.2초), 지수 평균으로 부드럽게
+  if (camOk && has && n % 6 === 0) { tracker.update(camSrc, frame, mirror); ready = !!(tracker.cam && tracker.frame); }
+  n++;
+  // 카메라 화면을 캔버스 비율(9:16)에 꽉 채우는 배율
+  const [cw, ch] = camSize(); const ca = cw / ch, ta = 9 / 16;
+  gl.uniform2f(U('camScale'), ca > ta ? ta / ca : 1, ca > ta ? 1 : ca / ta);
+  const fw = frame.videoWidth || 720, fh = (frame.videoHeight || 2560) / 2;
+  const boxH = layout.h, boxW = boxH * (fw / fh) * (16 / 9);
+  gl.uniform4f(U('box'), layout.x, 0.98 - boxH, boxW, boxH);
+  gl.uniform2f(U('frameTexel'), 1 / canvas.width, 1 / canvas.height);
+  gl.uniform2f(U('res'), canvas.width, canvas.height);
+  gl.uniform1f(U('mirror'), mirror ? 1 : 0); gl.uniform1f(U('hasFrame'), has ? 1 : 0);
+  const s = ready ? uniformsFrom(tracker.cam, tracker.frame, tracker.dir, opt) : null;
+  const fm = tracker.frame, cm = tracker.cam;
+  gl.uniform3fv(U('fMean'), fm ? fm.mean : [50, 0, 0]); gl.uniform3fv(U('fStd'), fm ? fm.std : [20, 10, 10]);
+  gl.uniform3fv(U('cMean'), cm ? cm.mean : [50, 0, 0]); gl.uniform3fv(U('cStd'), cm ? cm.std : [20, 10, 10]);
+  gl.uniform1f(U('mode'), modeNum[opt.mode]);
+  gl.uniform1f(U('colorAmt'), ready ? opt.color : 0);
+  gl.uniform1f(U('wrapAmt'), opt.wrap); gl.uniform1f(U('wrapRad'), opt.wrapRadius);
+  gl.uniform1f(U('blurPx'), s ? s.blurPx : 0); gl.uniform1f(U('grainAmt'), s ? s.grain : 0);
+  gl.uniform1f(U('shadowAmt'), opt.shadow); gl.uniform1f(U('castAmt'), opt.castShadow);
+  gl.uniform2fv(U('foot'), fm ? fm.foot : [0.5, 0.98]);
+  gl.uniform2fv(U('lightDir'), tracker.dir || [0, 0]); gl.uniform1f(U('lightAmt'), opt.light);
+  gl.uniform1f(U('lutAmt'), lutSize ? opt.lut : 0); gl.uniform1f(U('lutSize'), lutSize);
+  gl.uniform1f(U('split'), opt.split ? 1 : 0); gl.uniform1f(U('bypass'), opt.bypass ? 1 : 0);
+  gl.uniform1f(U('seed'), (n % 97) * 0.137);
+  gl.viewport(0, 0, canvas.width, canvas.height); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  if (n % 15 === 0 && fm && cm) {
+    const f = v => v.map(x => x.toFixed(1)).join(', ');
+    $('stats').textContent = `카메라  LAB 평균 ${f(cm.mean)}  표준편차 ${f(cm.std)}\n프레임  LAB 평균 ${f(fm.mean)}  표준편차 ${f(fm.std)}\n` +
+      `선명도 비율(카메라/프레임) ${s ? s.sharpRatio.toFixed(2) : '-'} → 프레임 블러 ${s ? s.blurPx.toFixed(2) : 0}px\n` +
+      `노이즈 카메라 ${cm.noise.toFixed(2)} / 프레임 ${fm.noise.toFixed(2)} → 그레인 ${s ? s.grain.toFixed(3) : 0}\n` +
+      `조명 방향(대략) x ${tracker.dir[0].toFixed(2)}, y ${tracker.dir[1].toFixed(2)}  발 위치 ${f(fm.foot)}`;
+    window.__moviaStats = { cam: cm, frame: fm, dir: tracker.dir, derived: s };
+  }
+  requestAnimationFrame(draw);
+}
+
+// 컨트롤 연결
+function bindRange(id) {
+  const el = $(id), out = el.nextElementSibling;
+  el.value = opt[id]; out.textContent = (+el.value).toFixed(2);
+  el.oninput = () => { opt[id] = +el.value; out.textContent = (+el.value).toFixed(2); };
+}
+['color', 'wrap', 'light', 'shadow', 'castShadow', 'matchBlur', 'matchGrain', 'lut'].forEach(bindRange);
+$('mode').value = opt.mode; $('mode').onchange = e => (opt.mode = e.target.value);
+$('lutName').onchange = async e => { await loadLut(e.target.value); if (e.target.value && !opt.lut) { opt.lut = 0.8; $('lut').value = 0.8; $('lut').oninput(); } };
+for (const id of ['bx', 'bs']) { const el = $(id); el.nextElementSibling.textContent = el.value;
+  el.oninput = () => { el.nextElementSibling.textContent = el.value; layout.x = +$('bx').value; layout.h = +$('bs').value; }; }
+layout.h = +$('bs').value;
+$('split').onclick = () => (opt.split = !opt.split);
+$('bypass').onclick = () => (opt.bypass = !opt.bypass);
+$('flip').onclick = () => (mirror = !mirror);
+$('reset').onclick = () => { Object.assign(opt, DEFAULTS); ['color', 'wrap', 'light', 'shadow', 'castShadow', 'matchBlur', 'matchGrain', 'lut'].forEach(bindRange); $('mode').value = opt.mode; };
+
+function setCamFile(url, isImage) {
+  if (isImage) { camImg.src = url; camSrc = camImg; }
+  else { cam.srcObject = null; cam.src = url; cam.play(); camSrc = cam; }
+  mirror = false;
+}
+$('camfile').onchange = e => { const f = e.target.files[0]; setCamFile(URL.createObjectURL(f), f.type.startsWith('image/')); };
+$('file').onchange = e => { frame.src = URL.createObjectURL(e.target.files[0]); frame.play(); msg('프레임 영상 재생 중'); };
+$('start').onclick = async () => {
   try {
-    cam.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 1280, height: 720 }, audio: false });
-    await cam.play(); requestAnimationFrame(drawFrame); msg('카메라 켜짐');
+    cam.src = ''; cam.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 1280, height: 720 }, audio: false });
+    await cam.play(); camSrc = cam; mirror = true; msg('카메라 켜짐');
   } catch (e) { msg('카메라를 켤 수 없음: ' + e.message); }
 };
 let rec = null;
-document.getElementById('rec').onclick = () => {
+$('rec').onclick = () => {
   if (rec) { rec.stop(); return; }
   const type = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'].find(t => MediaRecorder.isTypeSupported(t));
   const chunks = []; rec = new MediaRecorder(canvas.captureStream(30), { mimeType: type, videoBitsPerSecond: 4_000_000 });
@@ -96,6 +207,15 @@ document.getElementById('rec').onclick = () => {
     a.download = 'movia.' + (type.includes('mp4') ? 'mp4' : 'webm'); a.click(); rec = null; msg('녹화 저장됨'); };
   frame.currentTime = 0; frame.play(); rec.start(); msg('녹화 중… 다시 누르면 멈춤');
 };
+
+// URL 파라미터(시험·자동 스크린숏)
+if (params.get('cam')) setCamFile(params.get('cam'), /\.(jpe?g|png|webp)$/i.test(params.get('cam')));
+if (params.get('frame')) { frame.src = params.get('frame'); frame.play().catch(() => {}); }
+if (params.get('lutName')) { $('lutName').value = params.get('lutName'); loadLut(params.get('lutName')); }
+if (params.get('t')) { const t = +params.get('t'); const seek = () => { for (const v of [cam, frame]) { v.pause(); v.currentTime = t; } };
+  frame.addEventListener('loadeddata', seek, { once: true }); cam.addEventListener('loadeddata', seek, { once: true }); }
+requestAnimationFrame(draw);
+window.__moviaOpt = opt;
 </script>
 </body>
 </html>

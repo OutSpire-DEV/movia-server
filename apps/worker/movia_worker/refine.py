@@ -129,3 +129,117 @@ class Refiner:
         m = feather(m, self.feather_px)
         a = np.clip(m, 0, 1).astype(np.float32)
         return a, decontaminate(bgr, a)
+
+
+# ───────────────────────────── 11/22 고품질 다듬기(HQ) ─────────────────────────────
+# 바뀐 점
+# 1) 움직임(광류)을 양방향으로 구해 '앞뒤가 맞는 곳'만 이전 마스크와 섞음(가려졌다 나타나는 손에 잔상 없음)
+# 2) 빠르게 움직이는 가장자리는 움직임 방향으로 알파를 번지게 함(모션 블러 가장자리). 원본 영상도 흐리게
+#    찍혀 있으므로 알파를 칼같이 자르면 오히려 오려 붙인 티가 남
+# 3) 머리카락·옷자락처럼 원래 반투명한 곳(모델이 0.05~0.95로 준 곳)은 대비 곡선과 1px 당기기를 약하게
+#    → 예전 설정이 지우던 가는 머리카락을 남김
+# 4) 가이디드 필터를 두 크기로(몸 경계 r=6, 세부 r=2) 돌려 세부 영역에서는 작은 쪽을 씀
+
+
+class Flow:
+    """반 크기 Farneback 광류. backward(현재→이전)와 앞뒤 일치 여부(occlusion)를 함께 돌려준다."""
+
+    def __init__(self, scale=0.5, cut_thresh=18):
+        self.prev_g = None
+        self.scale, self.cut = scale, cut_thresh
+
+    def __call__(self, bgr):
+        g = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        prev, self.prev_g = self.prev_g, g
+        if prev is None or np.abs(g.astype(np.int16) - prev.astype(np.int16)).mean() > self.cut:
+            return None  # 첫 프레임 또는 장면 전환
+        h, w = g.shape
+        sw, sh = int(w * self.scale), int(h * self.scale)
+        a = cv2.resize(prev, (sw, sh), interpolation=cv2.INTER_AREA)
+        b = cv2.resize(g, (sw, sh), interpolation=cv2.INTER_AREA)
+        args = (None, 0.5, 3, 15, 3, 5, 1.2, 0)
+        bwd = cv2.calcOpticalFlowFarneback(b, a, *args)   # 현재 픽셀 → 이전 프레임 위치
+        fwd = cv2.calcOpticalFlowFarneback(a, b, *args)   # 이전 → 현재
+        gx, gy = np.meshgrid(np.arange(sw, dtype=np.float32), np.arange(sh, dtype=np.float32))
+        fwd_at = cv2.remap(fwd, gx + bwd[..., 0], gy + bwd[..., 1], cv2.INTER_LINEAR)
+        err = np.linalg.norm(fwd_at + bwd, axis=2)
+        ok = (err < 1.0 + 0.1 * np.linalg.norm(bwd, axis=2)).astype(np.float32)
+        up = lambda x: cv2.resize(x, (w, h), interpolation=cv2.INTER_LINEAR)
+        return {"bwd": up(bwd) / self.scale, "ok": up(ok)}
+
+
+def _grid(h, w):
+    return np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+
+
+def temporal_fb(prev_a, m, flow, k=0.6):
+    """앞뒤 광류가 일치하는 곳만 이전 알파(현재 위치로 옮긴 것)와 섞는다."""
+    if prev_a is None or flow is None:
+        return m
+    h, w = m.shape
+    gx, gy = _grid(h, w)
+    b = flow["bwd"]
+    warped = cv2.remap(prev_a, gx + b[..., 0], gy + b[..., 1], cv2.INTER_LINEAR)
+    mag = np.linalg.norm(b, axis=2)
+    wp = k * np.exp(-mag / 3.0) * flow["ok"] * np.exp(-((warped - m) / 0.35) ** 2)
+    return wp * warped + (1 - wp) * m
+
+
+def motion_edge(a, flow, start_px=3.0, full_px=10.0, taps=7):
+    """빠르게 움직이는 경계에서 알파를 움직임 방향으로 평균(모션 블러 가장자리)."""
+    if flow is None:
+        return a
+    b = flow["bwd"]
+    mag = np.linalg.norm(b, axis=2)
+    if mag.max() < start_px:
+        return a
+    band = cv2.dilate(((a > 0.02) & (a < 0.98)).astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
+    wgt = np.clip((mag - start_px) / (full_px - start_px), 0, 1) * band
+    if wgt.max() <= 0:
+        return a
+    h, w = a.shape
+    gx, gy = _grid(h, w)
+    acc = np.zeros_like(a)
+    a = a.astype(np.float32)
+    for s in np.linspace(-0.5, 0.5, taps).astype(np.float32):
+        acc += cv2.remap(a, gx + b[..., 0] * s, gy + b[..., 1] * s, cv2.INTER_LINEAR)
+    acc /= taps
+    return a * (1 - wgt) + acc * wgt
+
+
+def detail_map(raw):
+    """모델이 반투명(0.05~0.95)으로 준 곳 = 머리카락·옷자락·흐린 손끝 같은 세부 영역(0~1)."""
+    d = ((raw > 0.05) & (raw < 0.95)).astype(np.float32)
+    return cv2.GaussianBlur(d, (0, 0), 3)
+
+
+class RefinerHQ:
+    name = "hq"
+
+    def __init__(self, temporal=0.6, people_ratio=0.15, lo=0.22, hi=0.78, motion=True):
+        self.flow = Flow()
+        self.prev_a = None
+        self.k, self.people_ratio, self.lo, self.hi, self.motion = temporal, people_ratio, lo, hi, motion
+        self.last_flow = None
+
+    def __call__(self, raw, bgr):
+        flow = self.flow(bgr)
+        self.last_flow = flow
+        det = detail_map(raw)
+        m = keep_people(raw, self.people_ratio)
+        m = temporal_fb(self.prev_a, m, flow, self.k)
+        big = guided(m, bgr, 6, 1e-4)
+        small = guided(m, bgr, 2, 1e-5)
+        m = np.clip(big * (1 - det) + small * det, 0, 1)
+        # 세부 영역은 대비 곡선을 약하게(머리카락 반투명 보존)
+        strong = contrast(m, self.lo, self.hi)
+        weak = contrast(m, 0.04, 0.96)
+        m = strong * (1 - det) + weak * det
+        # 1px 당기기는 단단한 경계에서만
+        m = choke(m, 1) * (1 - det) + m * det
+        if self.motion:
+            m = motion_edge(m, flow)
+        m = feather(m, 0.6)
+        a = np.clip(m, 0, 1).astype(np.float32)
+        self.prev_a = a
+        return a, decontaminate(bgr, a)

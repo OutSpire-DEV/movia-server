@@ -3,5 +3,4 @@ numpy==2.5.5
 opencv-contrib-python-headless==5.1.0.95
 onnxruntime==1.32.0
 pillow==13.0.0
-boto3==1.44.6
 requests==2.34.2

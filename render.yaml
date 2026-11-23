@@ -58,14 +58,7 @@ services:
   #       value: https://api.moviaapp.xyz/api/v1
   #     - key: WORKER_TOKEN
   #       sync: false          # movia-api의 WORKER_TOKEN과 같은 값
-  #     - key: S3_ENDPOINT
-  #       sync: false
-  #     - key: S3_BUCKET
-  #       value: movia-media
-  #     - key: S3_ACCESS_KEY_ID
-  #       sync: false
-  #     - key: S3_SECRET_ACCESS_KEY
-  #       sync: false
+  #     # 저장소 키는 필요 없음: API가 claim 응답에 서명 URL(GET 원본·PUT 결과)을 줌
 
 databases:
   - name: movia-db

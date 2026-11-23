@@ -27,22 +27,24 @@
 sudo apt install -y ffmpeg libegl1 libgles2        # libEGL은 MediaPipe가 필요
 python3.13 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-export MOVIA_MODELS=~/.movia_models U2NET_HOME=~/.movia_models   # 모델 저장 위치(처음 실행 때 자동 다운로드)
+export MOVIA_MODELS=~/.movia_models   # 모델 저장 위치(처음 실행 때 자동 다운로드)
 
-python -m movia_worker.cutout 입력.mp4 out/                        # 기본(rembg-human)
-python -m movia_worker.cutout 입력.mp4 out/ --method mediapipe     # 빠른 방법
+python -m movia_worker.cutout 입력.mp4 out/                        # 기본(u2h + HQ 다듬기)
+python -m movia_worker.cutout 입력.mp4 out/ --refine basic        # 빠른 다듬기
+python -m unittest discover -s apps/worker/tests                    # 단위 시험(모델 없이)
 python -m movia_worker.cutout 입력.mp4 cmp/ --compare              # 방법별 비교 이미지
 python -m movia_worker.run --local 입력.mp4 out/                   # 워커 한 번 실행(API 없이)
 python -m movia_worker.run                                          # API에서 작업 받아 계속 처리
 ```
 
-워커 환경변수: `API_URL`(예: `https://api.moviaapp.xyz/api/v1` — API 내부 경로가 `/api/v1/internal/...`이라 `/api/v1`까지 적음. 빠뜨리면 워커가 자동으로 붙임), `WORKER_TOKEN`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`(기본 auto), `MOVIA_SEG_METHOD`, `POLL_SECONDS`.
+워커 환경변수: `API_URL`(예: `https://api.moviaapp.xyz/api/v1` — API 내부 경로가 `/api/v1/internal/...`이라 `/api/v1`까지 적음. 빠뜨리면 워커가 자동으로 붙임), `WORKER_TOKEN`, `MOVIA_SEG_METHOD`(기본 u2h), `POLL_SECONDS`. 저장소 키는 필요 없다(서명 URL 사용).
 
-API 약속(백엔드가 만들 것, 헤더 `X-Worker-Token`):
-- `POST /internal/jobs/claim` → `200 {jobId, frameId, sourceKey}` 또는 `204`(일 없음)
-- `POST /internal/jobs/:id/complete` ← `{alphaKey, webmKey, thumbKey, report}`
-- `POST /internal/jobs/:id/fail` ← `{reason}`
-- 결과는 `frames/{frameId}/alpha_stacked.mp4` 등으로 올라감
+API 약속(apps/api/src/jobs, 헤더 `X-Worker-Token`, 응답은 `{data}` 봉투):
+- `POST /internal/jobs/claim` → `data: null`(일 없음) 또는 `{jobId, frameId, sourceKey, sourceUrl, upload: {alphaKey, alphaUrl, thumbKey, thumbUrl}}`
+- 워커: `sourceUrl`에서 원본 받기 → 처리 → `alphaUrl`에 `alpha_stacked.mp4` PUT(video/mp4), `thumbUrl`에 썸네일 jpg PUT(image/jpeg)
+- `POST /internal/jobs/:id/complete` ← `{alphaKey, thumbKey, durationMs}` (이 세 키만. API가 다른 키를 거부함)
+- `POST /internal/jobs/:id/fail` ← `{reason}` (3번까지 다시 QUEUED)
+- `tests/test_run_contract.py`가 가짜 API 서버로 이 약속을 확인함
 
 ## 방법 비교 (2026-11-19, 4코어 CPU·GPU 없음, 720×1280 세로 영상 기준)
 
@@ -90,11 +92,10 @@ API 약속(백엔드가 만들 것, 헤더 `X-Worker-Token`):
 
 
 ## Docker로 돌리기
-`apps/worker/Dockerfile`은 python:3.13-slim에 ffmpeg, libegl1, libgles2(MediaPipe용)를 깔고, 빌드할 때 rembg 사람 모델(u2net_human_seg, 약 170MB)을 미리 받아 둔다.
+`apps/worker/Dockerfile`은 python:3.13-slim에 ffmpeg를 깔고, 빌드할 때 사람 분할 모델(u2net_human_seg 약 170MB, MODNet 약 25MB)을 미리 받아 둔다.
 ```bash
 docker build -t movia-worker apps/worker
-docker run --rm -e API_URL=http://host.docker.internal:3000/api/v1 -e WORKER_TOKEN=... \
-  -e S3_ENDPOINT=... -e S3_BUCKET=movia-media -e S3_ACCESS_KEY_ID=... -e S3_SECRET_ACCESS_KEY=... movia-worker
+docker run --rm -e API_URL=http://host.docker.internal:3000/api/v1 -e WORKER_TOKEN=... movia-worker
 ```
 - 메모리: 720p 프레임과 onnx 모델 때문에 512MB에서는 모자랄 수 있다. Render에 올린다면 Background Worker를 Docker 런타임, Standard(2GB) 이상으로(가격은 Render 요금 페이지 확인).
 - 대회 기간에는 Render에 올리지 않고 로컬에서 미리 처리하는 것을 권한다(배포가이드.md 1-4).

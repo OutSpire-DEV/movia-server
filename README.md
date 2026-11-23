@@ -4,10 +4,24 @@
 
 ```
 apps/
-  api/      백엔드 (NestJS + Prisma + PostgreSQL, Swagger)   ← 이 브랜치
-  web/      프론트엔드 (React 웹앱)                           ← 대근
-  worker/   배경 제거 워커 (Python)                           ← 별도 브랜치
-render.yaml Render 배포 설정(API + Postgres)
+  api/            백엔드 (NestJS + Prisma + PostgreSQL, Swagger)
+  worker/         배경 제거 워커 (Python, ffmpeg + onnxruntime) + demo/composite.html(합성 촬영·색 맞추기)
+  editor/         편집기 독립 데모(바닐라 JS). 리액트 앱은 packages/edl + src/preview.js를 가져다 씀
+  render-worker/  편집 결과 서버 렌더(Node + ffmpeg) + 로컬 데모 서버
+  web/            프론트엔드 (React 웹앱)                           ← 대근
+packages/edl/     편집 내용(EDL) 스키마·타임라인 계산·ffmpeg 그래프 생성(미리보기와 렌더가 같이 씀)
+assets/           편집기 기본 에셋(자체 제작 CC0 스티커·효과음·음악·LUT, OFL 글꼴) → assets/출처.md
+tools/            에셋·LUT·Kaggle 노트북 생성 스크립트
+render.yaml       Render 배포 설정(API + Postgres, 워커는 주석)
+```
+
+빠른 확인:
+
+```bash
+(cd packages/edl && npm test)                        # 편집기 코어 25개(ffmpeg 필요)
+python -m unittest discover -s apps/worker/tests     # 워커 5개(numpy·opencv 필요)
+node apps/render-worker/server.js                    # http://127.0.0.1:8787/apps/editor/
+python -m movia_worker.cutout 춤.mp4 out/            # (apps/worker에서) 프레임 만들기
 ```
 
 ## 1. 로컬에서 실행

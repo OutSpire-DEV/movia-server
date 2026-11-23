@@ -44,3 +44,28 @@ jobs:
           name: coverage
           path: apps/api/coverage/lcov-report
           retention-days: 7
+
+  edl:
+    # 편집기 코어(타임라인·키프레임·ffmpeg 그래프) 단위 시험 + 실제 ffmpeg 렌더 1건
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/edl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+      - run: npm test
+
+  worker:
+    # 배경 제거 워커: 품질 판정·다듬기·API 약속 시험(모델 없이)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r apps/worker/requirements.txt
+      - run: python -m unittest discover -s apps/worker/tests -v

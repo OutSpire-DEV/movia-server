@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "canvas": { "aspect": "9:16", "background": { "type": "blur", "blur": 30 } },
+  "export": { "resolution": 540, "fps": 30, "quality": "standard" },
+  "assets": {
+    "dance": { "kind": "video", "src": "uploads/dance.mp4" },
+    "square": { "kind": "video", "src": "uploads/square_tone.mp4" },
+    "green": { "kind": "video", "src": "uploads/greenscreen.mp4" },
+    "beat": { "kind": "audio", "src": "assets/music/movia_beat_100bpm.m4a" },
+    "pop": { "kind": "audio", "src": "assets/sfx/pop.m4a" },
+    "whoosh": { "kind": "audio", "src": "assets/sfx/whoosh.m4a" },
+    "heart": { "kind": "sprite", "src": "assets/stickers/heart.png", "frames": 12, "fps": 12, "width": 256, "height": 256 }
+  },
+  "main": [
+    { "id": "c1", "type": "clip", "asset": "dance", "in": 0, "out": 2.5, "speed": 1,
+      "adjust": { "temperature": 0.4, "contrast": 0.2, "saturation": 0.2, "vignette": 0.4 },
+      "filter": { "lut": "warm_film", "amount": 0.6 },
+      "keyframes": { "scale": [{ "t": 0, "v": 1, "ease": "inOut" }, { "t": 2, "v": 1.25 }] },
+      "transition": { "type": "slideleft", "duration": 0.5 } },
+    { "id": "c2", "type": "clip", "asset": "square", "in": 0.5, "out": 4.5,
+      "speedCurve": [{ "p": 0, "v": 0.5 }, { "p": 0.5, "v": 2 }, { "p": 1, "v": 0.5 }],
+      "volume": 0.5, "fadeIn": 0.3, "transform": { "rotate": 0, "flipH": true },
+      "transition": { "type": "circleopen", "duration": 0.6 } },
+    { "id": "f1", "type": "freeze", "asset": "dance", "at": 4.0, "duration": 1.0, "adjust": { "saturation": -1 } },
+    { "id": "c3", "type": "clip", "asset": "dance", "in": 5.0, "out": 6.5, "reverse": true, "speed": 1.5,
+      "transform": { "crop": { "x": 0.1, "y": 0.1, "w": 0.8, "h": 0.8 }, "rotate": 8 } }
+  ],
+  "overlays": [
+    { "id": "t1", "type": "text", "text": "MOVIA 같이 춰요", "start": 0.2, "duration": 2.8,
+      "style": { "font": "blackhansans", "size": 0.07, "color": "#ffffff", "stroke": "#111111", "strokeWidth": 0.08 },
+      "transform": { "x": 0, "y": -0.32 }, "animIn": { "type": "pop", "duration": 0.5 }, "animOut": { "type": "fade", "duration": 0.4 } },
+    { "id": "t2", "type": "text", "text": "Reverse!", "start": 6.0, "duration": 1.6,
+      "style": { "font": "anton", "size": 0.06, "color": "#ffe14d", "background": "#000000", "backgroundOpacity": 0.6 },
+      "transform": { "x": 0, "y": 0.3 }, "animIn": { "type": "typewriter", "duration": 0.6 }, "loopAnim": { "type": "pulse" } },
+    { "id": "s1", "type": "sticker", "asset": "heart", "start": 1.0, "duration": 3.0,
+      "transform": { "x": 0.28, "y": -0.12, "scale": 0.22 }, "animIn": { "type": "spin", "duration": 0.5 }, "loopAnim": { "type": "wiggle" } },
+    { "id": "p1", "type": "video", "asset": "green", "start": 2.0, "duration": 3.0, "volume": 0,
+      "chroma": { "color": "#00ff00", "similarity": 0.25, "blend": 0.05 },
+      "transform": { "x": -0.22, "y": 0.18, "scale": 0.4 },
+      "keyframes": { "x": [{ "t": 0, "v": -0.1 }, { "t": 3, "v": 0.2, "ease": "inOut" }], "opacity": [{ "t": 0, "v": 0.4 }, { "t": 1.5, "v": 1 }] } }
+  ],
+  "audio": [
+    { "id": "m1", "asset": "beat", "role": "music", "start": 0, "in": 0, "volume": 0.6, "fadeIn": 0.5, "fadeOut": 1.0, "loop": true },
+    { "id": "x1", "asset": "whoosh", "role": "sfx", "start": 2.0, "volume": 0.9 },
+    { "id": "x2", "asset": "pop", "role": "sfx", "start": 0.2, "volume": 1.0 }
+  ]
+}

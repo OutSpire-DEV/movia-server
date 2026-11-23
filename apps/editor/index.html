@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MOVIA 편집기</title>
+<link rel="stylesheet" href="src/editor.css">
+</head>
+<body>
+<header class="top">
+  <strong class="brand">MOVIA 편집</strong>
+  <div class="top-actions">
+    <button id="undo" title="되돌리기 (Ctrl+Z)">되돌리기</button>
+    <button id="redo" title="다시 하기 (Ctrl+Y)">다시 하기</button>
+    <label class="btn file">미디어 추가<input id="import" type="file" accept="video/*,image/*,audio/*" multiple></label>
+    <button id="exportBtn" class="primary">내보내기</button>
+  </div>
+</header>
+<main class="layout">
+  <section class="stage">
+    <div class="canvas-wrap"><canvas id="view" width="720" height="1280"></canvas></div>
+    <div class="transport">
+      <button id="play" class="primary wide">재생</button>
+      <span id="time" class="time">0:00.0 / 0:00.0</span>
+    </div>
+  </section>
+  <section class="side">
+    <nav class="tabs" id="tabs"></nav>
+    <div id="panel" class="panel"></div>
+  </section>
+</main>
+<section class="timeline">
+  <div class="tl-head">
+    <span id="selInfo" class="sel-info">선택 없음</span>
+    <label class="zoom">확대 <input id="zoom" type="range" min="20" max="240" value="70"></label>
+  </div>
+  <div id="tl" class="tl"><div id="tlInner" class="tl-inner"></div></div>
+</section>
+<dialog id="exportDlg">
+  <form method="dialog" class="export">
+    <h2>내보내기</h2>
+    <div id="exportBody"></div>
+    <div class="row-btns"><button value="close">닫기</button></div>
+  </form>
+</dialog>
+<p id="toast" class="toast" role="status" aria-live="polite"></p>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

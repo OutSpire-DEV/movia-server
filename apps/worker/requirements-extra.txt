@@ -1,0 +1,4 @@
+# 비교용 예전 방법(mediapipe·rembg-*)을 쓸 때만. MediaPipe는 libegl1·libgles2 필요
+mediapipe==1.2.3
+rembg==2.0.87
+# GPU 분할기(gpu_segment.py)는 torch·transformers·timm·kornia·einops 필요(Kaggle·GPU 워커 이미지에서 설치)

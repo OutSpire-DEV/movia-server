@@ -1,0 +1,7 @@
+# Python 3.13 기준. 시스템에 ffmpeg 필요. 기본 방법(fusion = u2net_human_seg + MODNet)은 onnxruntime만 씀
+numpy==2.5.5
+opencv-contrib-python-headless==5.1.0.95
+onnxruntime==1.32.0
+pillow==13.0.0
+boto3==1.44.6
+requests==2.34.2

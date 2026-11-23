@@ -1,0 +1,47 @@
+{
+  "sparkle": {
+    "kind": "sprite",
+    "src": "assets/stickers/sparkle.png",
+    "frames": 12,
+    "fps": 12,
+    "width": 256,
+    "height": 256,
+    "license": "CC0 (MOVIA 자체 제작)"
+  },
+  "heart": {
+    "kind": "sprite",
+    "src": "assets/stickers/heart.png",
+    "frames": 12,
+    "fps": 12,
+    "width": 256,
+    "height": 256,
+    "license": "CC0 (MOVIA 자체 제작)"
+  },
+  "arrow": {
+    "kind": "sprite",
+    "src": "assets/stickers/arrow.png",
+    "frames": 12,
+    "fps": 12,
+    "width": 256,
+    "height": 256,
+    "license": "CC0 (MOVIA 자체 제작)"
+  },
+  "burst": {
+    "kind": "sprite",
+    "src": "assets/stickers/burst.png",
+    "frames": 12,
+    "fps": 12,
+    "width": 256,
+    "height": 256,
+    "license": "CC0 (MOVIA 자체 제작)"
+  },
+  "notes": {
+    "kind": "sprite",
+    "src": "assets/stickers/notes.png",
+    "frames": 12,
+    "fps": 12,
+    "width": 256,
+    "height": 256,
+    "license": "CC0 (MOVIA 자체 제작)"
+  }
+}

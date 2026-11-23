@@ -1,0 +1,767 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://moviaapp.xyz/schema/edl-v1.json",
+  "title": "MOVIA 편집 내용(EDL) v1",
+  "description": "브라우저 편집기가 만들고 서버 렌더러(ffmpeg)가 읽는 편집 내용. 시간 단위는 초, 위치는 캔버스 비율(가운데 0, 왼쪽 -0.5, 오른쪽 0.5).",
+  "type": "object",
+  "required": [
+    "version",
+    "canvas",
+    "export",
+    "assets",
+    "main"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "canvas": {
+      "type": "object",
+      "required": [
+        "aspect"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "aspect": {
+          "enum": [
+            "9:16",
+            "16:9",
+            "1:1",
+            "4:5",
+            "4:3",
+            "3:4",
+            "2:3",
+            "21:9"
+          ]
+        },
+        "background": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "enum": [
+                "blur",
+                "color"
+              ]
+            },
+            "color": {
+              "$ref": "#/$defs/color"
+            },
+            "blur": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 80
+            }
+          }
+        }
+      }
+    },
+    "export": {
+      "type": "object",
+      "required": [
+        "resolution",
+        "fps"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "resolution": {
+          "enum": [
+            480,
+            540,
+            720,
+            1080
+          ]
+        },
+        "fps": {
+          "enum": [
+            24,
+            25,
+            30,
+            50,
+            60
+          ]
+        },
+        "quality": {
+          "enum": [
+            "small",
+            "standard",
+            "high"
+          ]
+        }
+      }
+    },
+    "assets": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/asset"
+      }
+    },
+    "main": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/mainItem"
+      }
+    },
+    "overlays": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/overlay"
+      }
+    },
+    "audio": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/audioItem"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,40}$"
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "time": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 3600
+    },
+    "asset": {
+      "type": "object",
+      "required": [
+        "kind",
+        "src"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "video",
+            "image",
+            "audio",
+            "sprite"
+          ]
+        },
+        "src": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "duration": {
+          "type": "number",
+          "minimum": 0
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "hasAudio": {
+          "type": "boolean"
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "sprite: 가로로 이어 붙인 프레임 수"
+        },
+        "fps": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "license": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "ease": {
+      "enum": [
+        "linear",
+        "in",
+        "out",
+        "inOut",
+        "hold"
+      ]
+    },
+    "keyframe": {
+      "type": "object",
+      "required": [
+        "t",
+        "v"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "$ref": "#/$defs/time"
+        },
+        "v": {
+          "type": "number"
+        },
+        "ease": {
+          "$ref": "#/$defs/ease"
+        }
+      }
+    },
+    "keyframes": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "항목 시작 기준 시간(초). x·y는 캔버스 비율, scale은 배율, rotate는 도, opacity는 0~1",
+      "properties": {
+        "x": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/keyframe"
+          }
+        },
+        "y": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/keyframe"
+          }
+        },
+        "scale": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/keyframe"
+          }
+        },
+        "rotate": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/keyframe"
+          }
+        },
+        "opacity": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/keyframe"
+          }
+        }
+      }
+    },
+    "transform": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "number",
+          "minimum": -2,
+          "maximum": 2
+        },
+        "y": {
+          "type": "number",
+          "minimum": -2,
+          "maximum": 2
+        },
+        "scale": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 8
+        },
+        "rotate": {
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360
+        },
+        "orient": {
+          "enum": [
+            0,
+            90,
+            180,
+            270
+          ]
+        },
+        "flipH": {
+          "type": "boolean"
+        },
+        "flipV": {
+          "type": "boolean"
+        },
+        "crop": {
+          "type": "object",
+          "required": [
+            "x",
+            "y",
+            "w",
+            "h"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "w": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            },
+            "h": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            }
+          }
+        }
+      }
+    },
+    "adjust": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "모두 -1~1(0이 원본). temperature +는 따뜻하게",
+      "properties": {
+        "brightness": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "contrast": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "saturation": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "temperature": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "hue": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "vignette": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "sharpen": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "fade": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "filter": {
+      "type": "object",
+      "required": [
+        "lut"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "lut": {
+          "enum": [
+            "warm_film",
+            "cool_night",
+            "mono_soft",
+            "punch"
+          ]
+        },
+        "amount": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "speedPoint": {
+      "type": "object",
+      "required": [
+        "p",
+        "v"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "p": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "v": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 10
+        }
+      }
+    },
+    "transition": {
+      "type": "object",
+      "required": [
+        "type",
+        "duration"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "fade",
+            "fadeblack",
+            "fadewhite",
+            "dissolve",
+            "wipeleft",
+            "wiperight",
+            "wipeup",
+            "wipedown",
+            "slideleft",
+            "slideright",
+            "slideup",
+            "slidedown",
+            "circleopen",
+            "circleclose",
+            "zoomin",
+            "radial",
+            "pixelize",
+            "smoothleft",
+            "smoothright"
+          ]
+        },
+        "duration": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 2
+        }
+      }
+    },
+    "mainItem": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "asset"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "enum": [
+            "clip",
+            "freeze",
+            "image"
+          ]
+        },
+        "asset": {
+          "$ref": "#/$defs/id"
+        },
+        "in": {
+          "$ref": "#/$defs/time"
+        },
+        "out": {
+          "$ref": "#/$defs/time"
+        },
+        "at": {
+          "$ref": "#/$defs/time",
+          "description": "freeze: 멈출 원본 시각"
+        },
+        "duration": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 600,
+          "description": "freeze·image 길이"
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 10
+        },
+        "speedCurve": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/speedPoint"
+          }
+        },
+        "reverse": {
+          "type": "boolean"
+        },
+        "volume": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "fadeIn": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "fadeOut": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "transition": {
+          "$ref": "#/$defs/transition"
+        },
+        "transform": {
+          "$ref": "#/$defs/transform"
+        },
+        "keyframes": {
+          "$ref": "#/$defs/keyframes"
+        },
+        "adjust": {
+          "$ref": "#/$defs/adjust"
+        },
+        "filter": {
+          "$ref": "#/$defs/filter"
+        }
+      },
+      "additionalProperties": false
+    },
+    "anim": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "none",
+            "fade",
+            "pop",
+            "slideUp",
+            "slideDown",
+            "slideLeft",
+            "slideRight",
+            "zoom",
+            "spin",
+            "typewriter",
+            "bounce",
+            "pulse",
+            "wiggle",
+            "float"
+          ]
+        },
+        "duration": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 10
+        }
+      }
+    },
+    "textStyle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "font": {
+          "enum": [
+            "anton",
+            "pacifico",
+            "blackhansans",
+            "dohyeon",
+            "sans"
+          ]
+        },
+        "size": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 0.4,
+          "description": "글자 높이 = 캔버스 높이 × size"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "stroke": {
+          "$ref": "#/$defs/color"
+        },
+        "strokeWidth": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.3
+        },
+        "background": {
+          "$ref": "#/$defs/color"
+        },
+        "backgroundOpacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "align": {
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ]
+        }
+      }
+    },
+    "overlay": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "start",
+        "duration"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "enum": [
+            "video",
+            "image",
+            "sticker",
+            "text"
+          ]
+        },
+        "asset": {
+          "$ref": "#/$defs/id"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "style": {
+          "$ref": "#/$defs/textStyle"
+        },
+        "start": {
+          "$ref": "#/$defs/time"
+        },
+        "duration": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 600
+        },
+        "in": {
+          "$ref": "#/$defs/time"
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 10
+        },
+        "volume": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "chroma": {
+          "type": "object",
+          "required": [
+            "color"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/color"
+            },
+            "similarity": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 1
+            },
+            "blend": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          }
+        },
+        "transform": {
+          "$ref": "#/$defs/transform"
+        },
+        "keyframes": {
+          "$ref": "#/$defs/keyframes"
+        },
+        "adjust": {
+          "$ref": "#/$defs/adjust"
+        },
+        "filter": {
+          "$ref": "#/$defs/filter"
+        },
+        "animIn": {
+          "$ref": "#/$defs/anim"
+        },
+        "animOut": {
+          "$ref": "#/$defs/anim"
+        },
+        "loopAnim": {
+          "$ref": "#/$defs/anim"
+        }
+      }
+    },
+    "audioItem": {
+      "type": "object",
+      "required": [
+        "id",
+        "asset",
+        "start"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "asset": {
+          "$ref": "#/$defs/id"
+        },
+        "role": {
+          "enum": [
+            "music",
+            "sfx",
+            "voiceover"
+          ]
+        },
+        "start": {
+          "$ref": "#/$defs/time"
+        },
+        "in": {
+          "$ref": "#/$defs/time"
+        },
+        "out": {
+          "$ref": "#/$defs/time"
+        },
+        "volume": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "fadeIn": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "fadeOut": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "loop": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

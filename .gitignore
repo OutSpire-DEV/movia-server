@@ -4,3 +4,6 @@ dist/
 *.log
 coverage/
 .DS_Store
+
+# 편집기 데모 업로드·렌더 결과
+uploads/

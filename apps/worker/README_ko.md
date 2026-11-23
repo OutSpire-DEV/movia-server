@@ -98,3 +98,13 @@ docker run --rm -e API_URL=http://host.docker.internal:3000/api/v1 -e WORKER_TOK
 ```
 - 메모리: 720p 프레임과 onnx 모델 때문에 512MB에서는 모자랄 수 있다. Render에 올린다면 Background Worker를 Docker 런타임, Standard(2GB) 이상으로(가격은 Render 요금 페이지 확인).
 - 대회 기간에는 Render에 올리지 않고 로컬에서 미리 처리하는 것을 권한다(배포가이드.md 1-4).
+
+## 11/22 바뀐 점(고품질 프레임)
+
+- 기본 방법이 `fusion`(u2net_human_seg로 몸 모양 + MODNet으로 머리카락·옷자락 가장자리)으로 바뀜. rembg·mediapipe 없이 onnxruntime만 씀(`requirements-extra.txt`는 예전 방법 비교용)
+- 다듬기 기본이 `--refine hq`: 양방향 광류 시간 평활화, 빠른 동작 가장자리 모션 블러, 반투명 세부 보존, 실패 프레임 다시 분할, 프레임별 품질 점수(`quality_frames.json`)
+- 2코어 Codespace 실측(720p): u2h 1.6초, MODNet 0.9초, fusion 3.2초(분할만). BiRefNet_lite ONNX는 CPU 메모리 부족으로 종료 → GPU
+- GPU: `gpu_segment.py`(BiRefNet-matting, ViTMatte), Kaggle 노트북 `kaggle/movia_gpu_matting.ipynb`(`python3 tools/make_kaggle.py`로 다시 만듦)
+- 비교 이미지: `python -m movia_worker.compare_outputs 비교.jpg "old=a/alpha_stacked.mp4" "new=b/alpha_stacked.mp4"`
+- 합성 보정: `demo/composite.html` + `demo/harmony.js`(촬영 중), `python -m movia_worker.harmonize`(촬영 후, 선택)
+- 자세한 설계·라이선스·비용 추정: 대회 폴더 `영상처리_편집기_설계.md`

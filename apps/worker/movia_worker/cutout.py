@@ -103,7 +103,8 @@ def run_hq(src, out_dir, method=DEFAULT_METHOD, max_seconds=60, log=print, fallb
     w, h, fps = info["width"], info["height"], 30
     n_est = int(info["duration"] * fps + 2)
     masks = np.lib.format.open_memmap(os.path.join(tmp, "masks.npy"), "w+", np.uint8, (n_est, h, w))
-    seg = make(method)
+    seg = make(method) if isinstance(method, str) else method  # GPU 노트북은 분할기 객체를 바로 넘김
+    method = getattr(seg, "name", str(method))
     t0 = time.perf_counter()
     n = 0
     for frame in media.read_frames(norm, w, h):
@@ -122,7 +123,7 @@ def run_hq(src, out_dir, method=DEFAULT_METHOD, max_seconds=60, log=print, fallb
     redo = {}
     if bad:
         log(f"실패 의심 {len(bad)}프레임 → {fallback}로 다시 분할: {sorted(bad)[:20]}")
-        fb = make(fallback) if fallback and fallback != method else None
+        fb = (make(fallback) if isinstance(fallback, str) else fallback) if fallback and fallback != method else None
         want = set(bad)
         for i, frame in enumerate(media.read_frames(norm, w, h)):
             if i in want and fb is not None:
@@ -159,7 +160,7 @@ def run_hq(src, out_dir, method=DEFAULT_METHOD, max_seconds=60, log=print, fallb
     st.close()
     wb.close()
     t_ref = time.perf_counter() - t1
-    rep = {"method": method, "refine": "hq", "fallback": fallback, "frames": n, "width": w, "height": h,
+    rep = {"method": method, "refine": "hq", "fallback": getattr(fallback, "name", fallback), "frames": n, "width": w, "height": h,
            "fps": fps, "ms_per_frame_segment": round(t_seg / max(n, 1) * 1000, 1),
            "ms_per_frame_refine": round(t_ref / max(n, 1) * 1000, 1),
            "bad_frames": {str(k): v for k, v in sorted(bad.items())},

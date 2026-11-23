@@ -76,14 +76,8 @@ function select(label, val, options, onChange) {
   for (const [k, v] of Object.entries(options)) { const o = document.createElement('option'); o.value = k; o.textContent = v; s.append(o); }
   s.value = val ?? Object.keys(options)[0]; s.onchange = () => onChange(s.value); r.append(l, s); return s;
 }
-// 슬라이더를 움직이는 동안은 미리보기만 바꾸고(live), 놓을 때 기록(되돌리기 단위)
-function live(id, path, v, isLive) {
-  const next = ops.update(edl, id, path, v);
-  if (isLive) { preview.setEdl(next); edl = next; history.present = next; }
-  else { edl = history.present = history.past.length || history.present ? history.present : next; commit(ops.update(history.past.at(-1) ? edl : edl, id, path, v)); }
-}
+// 슬라이더를 움직이는 동안은 미리보기만 바꾸고(live), 놓을 때 한 번만 기록(되돌리기 단위)
 function setLive(id, path) { return (v, isLive) => { const next = ops.update(edl, id, path, v); if (isLive) { edl = next; preview.setEdl(next); } else { edl = next; history.push(next); refresh(); } }; }
-// 위 setLive는 live 중에도 edl을 갱신하지만 history에는 놓을 때 한 번만 쌓는다
 
 // ───────── 패널 ─────────
 const TABS = { edit: '편집', adjust: '보정·필터', canvas: '캔버스', text: '텍스트', sticker: '스티커', audio: '음악·소리', pip: 'PIP', keys: '키프레임' };
@@ -354,20 +348,21 @@ function panelKeys(it, kind) {
 // ───────── 타임라인 ─────────
 const tl = $('tlInner');
 const pps = () => +$('zoom').value;
+const G = 76; // 왼쪽 트랙 이름 칸
 $('zoom').oninput = () => renderTimeline();
 function renderTimeline() {
   const lay = layoutMain(edl), total = Math.max(lay.duration, 5) + 2, k = pps();
-  tl.innerHTML = ''; tl.style.width = `${total * k}px`;
+  tl.innerHTML = ''; tl.style.width = `${G + total * k}px`;
   const ruler = document.createElement('div'); ruler.className = 'ruler';
-  for (let s = 0; s <= total; s += k < 50 ? 2 : 1) { const sp = document.createElement('span'); sp.style.left = `${s * k}px`; sp.textContent = `${s}s`; const i = document.createElement('i'); i.style.left = `${s * k}px`; ruler.append(sp, i); }
-  ruler.onpointerdown = e => { const r = tl.getBoundingClientRect(); const mv = ev => preview.seek((ev.clientX - r.left) / k); mv(e); window.onpointermove = mv; window.onpointerup = () => (window.onpointermove = null); };
+  for (let s = 0; s <= total; s += k < 50 ? 2 : 1) { const sp = document.createElement('span'); sp.style.left = `${G + s * k}px`; sp.textContent = `${s}s`; const i = document.createElement('i'); i.style.left = `${G + s * k}px`; ruler.append(sp, i); }
+  ruler.onpointerdown = e => { const r = tl.getBoundingClientRect(); const mv = ev => preview.seek(Math.max(0, (ev.clientX - r.left - G) / k)); mv(e); window.onpointermove = mv; window.onpointerup = () => (window.onpointermove = null); };
   tl.append(ruler);
   const track = label => { const t = document.createElement('div'); t.className = 'track'; const l = document.createElement('span'); l.className = 'track-label'; l.textContent = label; t.append(l); tl.append(t); return t; };
   const main = track('메인');
   for (const x of lay.items) {
     const m = x.item, b = block(main, m.id, x.start, x.duration, m.type, `${m.type === 'freeze' ? '정지' : m.type === 'image' ? '사진' : '클립'} ${x.duration.toFixed(1)}s${m.reverse ? ' 역' : ''}${m.speedCurve ? ' 곡선' : m.speed && m.speed !== 1 ? ` ${m.speed}x` : ''}`);
     if (m.type === 'clip') { trimHandle(b, m, 'l'); trimHandle(b, m, 'r'); }
-    if (x.transOut) { const tdiv = document.createElement('div'); tdiv.className = 'trans'; tdiv.style.left = `${(x.end - x.transOut / 2) * k}px`; tdiv.textContent = '⇄'; tdiv.title = TRANS[m.transition.type]; main.append(tdiv); }
+    if (x.transOut) { const tdiv = document.createElement('div'); tdiv.className = 'trans'; tdiv.style.left = `${G + (x.end - x.transOut / 2) * k}px`; tdiv.textContent = '⇄'; tdiv.title = TRANS[m.transition.type]; main.append(tdiv); }
   }
   // 오버레이·오디오는 겹치지 않게 줄 나누기
   const pack = (items, label, dur, cls, name) => {
@@ -379,7 +374,7 @@ function renderTimeline() {
   const ph = document.createElement('div'); ph.className = 'playhead'; ph.id = 'ph'; tl.append(ph); movePlayhead();
 }
 function block(parent, id, start, dur, cls, label) {
-  const b = document.createElement('div'); b.className = `blk ${cls}${sel === id ? ' sel' : ''}`; b.style.left = `${start * pps()}px`; b.style.width = `${Math.max(14, dur * pps() - 2)}px`;
+  const b = document.createElement('div'); b.className = `blk ${cls}${sel === id ? ' sel' : ''}`; b.style.left = `${G + start * pps()}px`; b.style.width = `${Math.max(14, dur * pps() - 2)}px`;
   b.textContent = label; b.title = label; b.dataset.id = id;
   b.addEventListener('pointerdown', e => { if (e.target.classList.contains('h')) return; sel = id; document.querySelectorAll('.blk.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); showSel(); renderPanel(); });
   parent.append(b); return b;
@@ -387,7 +382,7 @@ function block(parent, id, start, dur, cls, label) {
 function draggable(b, it) {
   b.addEventListener('pointerdown', e => {
     if (e.target !== b) return; const x0 = e.clientX, s0 = it.start; let moved = false; b.setPointerCapture(e.pointerId);
-    b.onpointermove = ev => { const d = (ev.clientX - x0) / pps(); if (Math.abs(d) > 0.02) moved = true; b.style.left = `${Math.max(0, s0 + d) * pps()}px`; };
+    b.onpointermove = ev => { const d = (ev.clientX - x0) / pps(); if (Math.abs(d) > 0.02) moved = true; b.style.left = `${G + Math.max(0, s0 + d) * pps()}px`; };
     b.onpointerup = ev => { b.onpointermove = null; if (moved) commit(ops.update(edl, it.id, 'start', +Math.max(0, s0 + (ev.clientX - x0) / pps()).toFixed(2))); };
   });
 }
@@ -399,7 +394,7 @@ function trimHandle(b, m, side) {
     hd.onpointermove = ev => { const d = (ev.clientX - x0); if (side === 'r') b.style.width = `${Math.max(14, parseFloat(b.style.width) + ev.movementX)}px`; else { b.style.left = `${parseFloat(b.style.left) + ev.movementX}px`; b.style.width = `${Math.max(14, parseFloat(b.style.width) - ev.movementX)}px`; } return d; };
   });
 }
-function movePlayhead() { const ph = $('ph'); if (ph) ph.style.left = `${preview.t * pps()}px`; }
+function movePlayhead() { const ph = $('ph'); if (ph) ph.style.left = `${G + preview.t * pps()}px`; }
 function showSel() { const it = selected(); $('selInfo').textContent = it ? `선택: ${it.type || it.role || ''} ${it.text ? `"${it.text}"` : ''}`.trim() : '선택 없음'; }
 
 // ───────── 재생·키보드·내보내기 ─────────

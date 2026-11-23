@@ -57,7 +57,7 @@ input[type=color] { width: 44px; height: 36px; padding: 0; border: 1px solid var
 .ruler span { position: absolute; top: 4px; font-size: 12px; color: var(--muted); transform: translateX(2px); }
 .ruler i { position: absolute; bottom: 0; width: 1px; height: 6px; background: #555; }
 .track { position: relative; height: 44px; border-bottom: 1px solid #262626; }
-.track-label { position: sticky; left: 0; z-index: 2; display: inline-block; font-size: 12px; color: var(--muted); background: var(--panel); padding: 2px 6px; }
+.track-label { position: absolute; left: 0; top: 0; bottom: 0; width: 72px; z-index: 2; display: flex; align-items: center; font-size: 12px; color: var(--muted); background: var(--panel); padding: 0 8px; border-right: 1px solid var(--line); }
 .blk { position: absolute; top: 5px; height: 34px; border-radius: 5px; padding: 0 8px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; cursor: grab; border: 2px solid transparent; user-select: none; touch-action: none; }
 .blk.clip { background: var(--clip); } .blk.freeze { background: #455; } .blk.image { background: #3a4a5a; }
 .blk.text { background: var(--text); } .blk.sticker, .blk.video, .blk.imageov { background: var(--ov); }

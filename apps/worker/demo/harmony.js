@@ -181,11 +181,16 @@ vec3 rgb(vec3 L){ float y = (L.x + 16.0)/116.0, x = L.y/500.0 + y, z = y - L.z/2
   vec3 X = vec3(fi(x)*0.95047, fi(y), fi(z)*1.08883);
   vec3 l = vec3(dot(X, vec3(3.2406, -1.5372, -0.4986)), dot(X, vec3(-0.9689, 1.8758, 0.0415)), dot(X, vec3(0.0557, -0.2040, 1.0570)));
   return clamp(toSrgb(l), 0.0, 1.0); }
-// Reinhard 색 전달: (x - 원래 평균) / 원래 표준편차 * 목표 표준편차 + 목표 평균. 표준편차 비율은 0.6~1.6로 제한
+// Reinhard 색 전달을 사람 색이 안 바뀌게 약하게 한 판:
+//  밝기(L)는 평균·대비를 모두 맞춤(비율 0.6~1.6), 색(a·b)은 평균 이동을 20%만(조명 색 기울기만), 채도 비율은 0.9~1.1
+//  (11/23 시험: a·b를 그대로 맞추면 바닥이 노란 방에서 파란 청바지가 갈색이 됨)
 vec3 transfer(vec3 c, vec3 m0, vec3 s0, vec3 m1, vec3 s1, float amt){
   if (amt <= 0.0) return c;
-  vec3 r = clamp(s1 / max(s0, vec3(1e-3)), 0.6, 1.6);
-  vec3 L = (lab(c) - m0) * r + m1; return mix(c, rgb(L), amt); }
+  vec3 r = s1 / max(s0, vec3(1e-3));
+  r = vec3(clamp(r.x, 0.6, 1.6), clamp(r.y, 0.9, 1.1), clamp(r.z, 0.9, 1.1));
+  vec3 l = lab(c);
+  vec3 L = vec3((l.x - m0.x) * r.x + m1.x, (l.yz - m0.yz) * r.yz + m0.yz + (m1.yz - m0.yz) * 0.2);
+  return mix(c, rgb(L), amt); }
 vec2 camUV(vec2 u){ vec2 c = (u - 0.5) * camScale + 0.5; if (mirror > 0.5) c.x = 1.0 - c.x; return c; }
 vec3 cam(vec2 u){ return texture2D(camTex, camUV(u)).rgb; }
 float fa(vec2 f){ if (f.x < 0.0 || f.x > 1.0 || f.y < 0.0 || f.y > 1.0) return 0.0;
@@ -211,13 +216,13 @@ void main(){
   if (hasFrame > 0.5 && on > 0.5) {
     vec2 d = vec2((f.x - foot.x) / 0.30, (f.y - foot.y) / 0.035);
     float contact = exp(-dot(d, d) * 1.6);
-    float cast = 0.0;
+    float castS = 0.0;
     if (castAmt > 0.0 && f.y < foot.y + 0.01) {
       float sy = foot.y - (foot.y - f.y) / 0.35;               // 세로로 납작하게
       float sx = f.x + (foot.y - sy) * (-lightDir.x) * 0.6;    // 빛 반대쪽으로 기울임
-      cast = fa(vec2(sx, sy)) * smoothstep(0.0, 0.25, f.y - (foot.y - 0.35)) * 0.6;
+      castS = fa(vec2(sx, sy)) * smoothstep(0.0, 0.25, f.y - (foot.y - 0.35)) * 0.6;
     }
-    bg *= 1.0 - shadowAmt * contact * 0.7 - castAmt * cast;
+    bg *= 1.0 - shadowAmt * contact * 0.7 - castAmt * castS;
   }
   vec3 outc = bg;
   if (hasFrame > 0.5 && f.x >= 0.0 && f.x <= 1.0 && f.y >= 0.0 && f.y <= 1.0) {

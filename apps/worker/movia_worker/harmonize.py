@@ -65,11 +65,15 @@ def stats(bgr, weight=None):
     return {"mean": m, "std": sd, "sharp": sharp, "noise": noise, "dir_x": dir_x}
 
 
-def transfer(bgr, src, dst, amt, clamp=(0.6, 1.6)):
+def transfer(bgr, src, dst, amt, chroma_shift=0.2):
+    """밝기(L)는 평균·대비를 맞추고, 색(a·b)은 평균 이동 20%·채도 비율 0.9~1.1만(옷 색이 안 바뀌게). 브라우저 셰이더와 같은 식."""
     if amt <= 0:
         return bgr.astype(np.float32)
-    r = np.clip(dst["std"] / np.maximum(src["std"], 1e-3), *clamp)
-    L = (lab(bgr) - src["mean"]) * r + dst["mean"]
+    r = dst["std"] / np.maximum(src["std"], 1e-3)
+    r = np.array([np.clip(r[0], 0.6, 1.6), np.clip(r[1], 0.9, 1.1), np.clip(r[2], 0.9, 1.1)], np.float32)
+    target = np.array([dst["mean"][0], src["mean"][1] + (dst["mean"][1] - src["mean"][1]) * chroma_shift,
+                       src["mean"][2] + (dst["mean"][2] - src["mean"][2]) * chroma_shift], np.float32)
+    L = (lab(bgr) - src["mean"]) * r + target
     return bgr.astype(np.float32) * (1 - amt) + unlab(L) * amt
 
 

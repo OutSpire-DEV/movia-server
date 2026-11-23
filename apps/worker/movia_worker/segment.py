@@ -176,7 +176,7 @@ class Fusion:
     """
     name = "fusion"
 
-    def __init__(self, tta=False, band=9):
+    def __init__(self, tta=False, band=6):
         self.body, self.detail, self.tta, self.band = U2Human(), Modnet(), tta, band
 
     def close(self):
@@ -190,7 +190,7 @@ class Fusion:
         return fuse(b, d, self.band)
 
 
-def fuse(body, detail, band=9):
+def fuse(body, detail, band=6):
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * band + 1, 2 * band + 1))
     hard = (body > 0.5).astype(np.uint8)
     sure_fg = cv2.erode(hard, k)
@@ -199,6 +199,9 @@ def fuse(body, detail, band=9):
     out = body.copy()
     # 띠 안: MODNet 쪽을 더 믿되(가는 머리카락), 두 모델이 크게 어긋나면 평균
     mix = np.where(np.abs(detail - body) > 0.6, 0.5 * (detail + body), 0.75 * detail + 0.25 * body)
+    # u2h가 배경이라 한 곳을 MODNet이 '꽉 찬 사람'이라 하면 대개 영상 위 글자·소품이다(11/23 시험 영상의 자막).
+    # 머리카락은 반투명이라 이 상한에 거의 걸리지 않는다
+    mix = np.minimum(mix, body + 0.45)
     out[unknown] = mix[unknown]
     out[sure_fg > 0] = np.maximum(out[sure_fg > 0], 0.98)
     return np.clip(out, 0, 1).astype(np.float32)

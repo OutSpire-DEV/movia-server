@@ -69,8 +69,8 @@
       <div class="row"><span>세기</span><input id="lut" type="range" min="0" max="1" step="0.05"><output></output></div>
     </fieldset>
     <fieldset><legend>배치·비교</legend>
-      <div class="row"><span>가로 위치</span><input id="bx" type="range" min="0" max="0.6" step="0.01" value="0.48"><output></output></div>
-      <div class="row"><span>크기</span><input id="bs" type="range" min="0.5" max="1.1" step="0.01" value="0.88"><output></output></div>
+      <div class="row"><span>가로 위치</span><input id="bx" type="range" min="0" max="1" step="0.01" value="0.68"><output></output></div>
+      <div class="row"><span>크기</span><input id="bs" type="range" min="0.4" max="1.1" step="0.01" value="0.8"><output></output></div>
       <div class="btns"><button id="split">전/후 나눠 보기</button><button id="bypass">보정 끄기</button><button id="flip">좌우 반전</button><button id="reset">기본값</button></div>
     </fieldset>
     <pre id="stats" class="stats"></pre>
@@ -130,14 +130,14 @@ function draw() {
   const has = frame.readyState >= 2;
   if (has) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, frameTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, frame); }
   // 통계는 6프레임마다(약 0.2초), 지수 평균으로 부드럽게
-  if (camOk && has && n % 6 === 0) { tracker.update(camSrc, frame, mirror); ready = !!(tracker.cam && tracker.frame); }
+  if (camOk && has && n % 6 === 0) { try { tracker.update(camSrc, frame, mirror); ready = !!(tracker.cam && tracker.frame); } catch (e) { if (!draw.err) console.error('통계 실패', e); draw.err = e; } }
   n++;
   // 카메라 화면을 캔버스 비율(9:16)에 꽉 채우는 배율
   const [cw, ch] = camSize(); const ca = cw / ch, ta = 9 / 16;
   gl.uniform2f(U('camScale'), ca > ta ? ta / ca : 1, ca > ta ? 1 : ca / ta);
   const fw = frame.videoWidth || 720, fh = (frame.videoHeight || 2560) / 2;
   const boxH = layout.h, boxW = boxH * (fw / fh) * (16 / 9);
-  gl.uniform4f(U('box'), layout.x, 0.98 - boxH, boxW, boxH);
+  gl.uniform4f(U('box'), layout.x - boxW / 2, 0.98 - boxH, boxW, boxH);   // layout.x = 프레임 가운데
   gl.uniform2f(U('frameTexel'), 1 / canvas.width, 1 / canvas.height);
   gl.uniform2f(U('res'), canvas.width, canvas.height);
   gl.uniform1f(U('mirror'), mirror ? 1 : 0); gl.uniform1f(U('hasFrame'), has ? 1 : 0);
@@ -215,7 +215,7 @@ if (params.get('lutName')) { $('lutName').value = params.get('lutName'); loadLut
 if (params.get('t')) { const t = +params.get('t'); const seek = () => { for (const v of [cam, frame]) { v.pause(); v.currentTime = t; } };
   frame.addEventListener('loadeddata', seek, { once: true }); cam.addEventListener('loadeddata', seek, { once: true }); }
 requestAnimationFrame(draw);
-window.__moviaOpt = opt;
+window.__moviaOpt = opt; window.__moviaDbg = { tracker, get n() { return n; }, get ready() { return ready; } };
 </script>
 </body>
 </html>

@@ -207,10 +207,15 @@ def motion_edge(a, flow, start_px=3.0, full_px=10.0, taps=7):
     return a * (1 - wgt) + acc * wgt
 
 
-def detail_map(raw):
-    """모델이 반투명(0.05~0.95)으로 준 곳 = 머리카락·옷자락·흐린 손끝 같은 세부 영역(0~1)."""
-    d = ((raw > 0.05) & (raw < 0.95)).astype(np.float32)
-    return cv2.GaussianBlur(d, (0, 0), 3)
+def detail_map(raw, crisp_px=3):
+    """머리카락·옷자락처럼 '넓게' 반투명한 곳(0~1). 경계에서 crisp_px 안쪽의 반투명은 그냥 경계 안티앨리어싱이라
+    제외한다(신발·팔 같은 또렷한 경계까지 부드러워지는 것을 막음, 11/23 비교에서 확인)."""
+    semi = (raw > 0.05) & (raw < 0.95)
+    hard = (raw > 0.5).astype(np.uint8)
+    d_in = cv2.distanceTransform(hard, cv2.DIST_L2, 3)
+    d_out = cv2.distanceTransform(1 - hard, cv2.DIST_L2, 3)
+    wide = semi & (np.maximum(d_in, d_out) > crisp_px)
+    return cv2.GaussianBlur(wide.astype(np.float32), (0, 0), 3)
 
 
 class RefinerHQ:

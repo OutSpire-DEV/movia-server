@@ -44,7 +44,7 @@ input[type=color] { width: 44px; height: 36px; padding: 0; border: 1px solid var
 .grid button { flex-direction: column; min-height: 88px; justify-content: center; }
 .grid .thumb { width: 56px; height: 56px; background-repeat: no-repeat; background-size: auto 100%; }
 .kf-list { list-style: none; padding: 0; margin: 6px 0; font-size: 14px; }
-.kf-list li { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.kf-list li { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
 
 .timeline { border-top: 1px solid var(--line); padding: 8px 16px 20px; }
 .tl-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 6px; flex-wrap: wrap; }

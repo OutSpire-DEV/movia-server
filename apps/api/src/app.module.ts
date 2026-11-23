@@ -19,6 +19,7 @@ import { SongsModule } from './songs/songs.module';
 import { StorageModule } from './storage/storage.service';
 import { UploadsModule } from './uploads/uploads.module';
 import { UsersModule } from './users/users.module';
+import { EditsModule } from './edits/edits.module';
 
 @Module({
   imports: [
@@ -26,7 +27,7 @@ import { UsersModule } from './users/users.module';
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: Number(process.env.RATE_LIMIT_PER_MIN ?? 120) }]),
     PrismaModule, StorageModule, NotificationsModule,
     AuthModule, UsersModule, CreatorsModule, FramesModule, SongsModule, PostsModule,
-    FeedsModule, SearchModule, UploadsModule, JobsModule, HealthModule,
+    FeedsModule, SearchModule, UploadsModule, JobsModule, HealthModule, EditsModule,
   ],
   providers: [
     // 순서 중요: 먼저 로그인 확인(req.user) → 사용자 단위 요청 수 제한

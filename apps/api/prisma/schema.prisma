@@ -113,6 +113,7 @@ model User {
   sentNotis     Notification[] @relation("actor")
   reports       Report[]
   uploads       UploadSession[]
+  edits         Edit[]
 
   @@unique([provider, providerId])
   @@index([nickname])
@@ -332,4 +333,43 @@ model IdempotencyKey {
 
   @@id([userId, key])
   @@index([createdAt])
+}
+
+/// 편집기 프로젝트(EDL = 편집 내용 JSON, packages/edl/schema/edl.schema.json). 브라우저가 저장·불러오기
+model Edit {
+  id        String      @id @default(cuid())
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String      @default("") @db.VarChar(100)
+  edl       Json
+  /// 낙관적 동시성: PUT에 version을 같이 보내고 다르면 409
+  version   Int         @default(1)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  renders   RenderJob[]
+
+  @@index([userId, updatedAt])
+}
+
+/// 서버 최종 렌더(ffmpeg). 렌더 워커가 claim → progress → complete/fail. ProcessingJob과 같은 임대·재시도 규칙
+model RenderJob {
+  id         String    @id @default(cuid())
+  editId     String
+  edit       Edit      @relation(fields: [editId], references: [id], onDelete: Cascade)
+  userId     String
+  /// 요청 시점 EDL 사본(렌더 중에 편집이 바뀌어도 결과가 흔들리지 않게)
+  edl        Json
+  status     JobStatus @default(QUEUED)
+  progress   Int       @default(0)
+  attempts   Int       @default(0)
+  lastError  String?
+  outputKey  String?
+  durationMs Int?
+  createdAt  DateTime  @default(now())
+  startedAt  DateTime?
+  leaseUntil DateTime?
+  finishedAt DateTime?
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
 }

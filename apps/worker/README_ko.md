@@ -89,6 +89,7 @@ API 약속(apps/api/src/jobs, 헤더 `X-Worker-Token`, 응답은 `{data}` 봉투
 - `movia_worker/cutout.py`: 명령줄 도구(처리·비교)
 - `movia_worker/run.py`: API 작업 워커
 - `demo/composite.html`: 카메라 위에 `alpha_stacked.mp4`를 WebGL로 합성·녹화하는 데모(프론트에서 그대로 옮겨 쓰기)
+  - 카메라 없이 바로 보기: `node apps/render-worker/server.js` → `http://127.0.0.1:8787/apps/worker/demo/composite.html?cam=samples/cam.mp4&frame=samples/alpha_stacked.mp4&bx=0.78&bs=0.75` (샘플 출처·라이선스: `demo/samples/README.md`)
 
 
 ## Docker로 돌리기

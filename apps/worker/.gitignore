@@ -6,3 +6,6 @@ out/
 *.webm
 *.onnx
 *.tflite
+
+# 합성 데모 샘플(출처·라이선스는 demo/samples/README.md)
+!demo/samples/*.mp4

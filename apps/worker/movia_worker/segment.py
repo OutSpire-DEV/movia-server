@@ -9,7 +9,9 @@
 - u2h        : u2net_human_seg ONNX 직접 실행(rembg-human과 같은 모델, Apache-2.0)
 - modnet     : MODNet 사람 매팅(Apache-2.0, ONNX 25MB). 머리카락·옷자락 반투명이 살아 있음.
                초상(상반신) 학습이라 전신 춤에서 발·바닥을 놓치는 일이 있어 단독으로는 안 씀
-- fusion     : u2h로 몸 전체 모양, modnet으로 가장자리 디테일(트라이맵 띠 안에서만 섞음). CPU 기본 추천
+- fusion     : u2h로 몸 전체 모양, modnet으로 가장자리 디테일(트라이맵 띠 안에서만 섞음).
+               11/23 비교: 반투명은 살지만 들고 있는 천 색이 머리·팔 가장자리에 번짐 → 선택 기능으로 둠
+- u2h + HQ 다듬기가 11/23 기준 CPU 기본(가장자리 번짐 없음). 실패 프레임은 u2h-tta로 다시
 - birefnet-lite: BiRefNet_lite ONNX(MIT, 1024px). CPU 약 수 초/프레임 → 비교용, 실제는 GPU
 모델 파일 위치: 환경변수 MOVIA_MODELS(기본 ~/.movia_models), rembg는 U2NET_HOME.
 """
@@ -124,6 +126,14 @@ class U2Human:
         return m[:, ::-1].copy() if flip else m
 
 
+class U2HumanTTA(U2Human):
+    """좌우 반전해 한 번 더 돌린 평균(실패 프레임 재처리용, 2배 느림)."""
+    name = "u2h-tta"
+
+    def __call__(self, bgr, flip=False):
+        return 0.5 * (super().__call__(bgr) + super().__call__(bgr, flip=True))
+
+
 class Modnet:
     """MODNet(사람 매팅). 짧은 변 512 기준, 32의 배수, [-1,1] 정규화. 출력이 곧 알파(0~1)."""
     name = "modnet"
@@ -224,6 +234,8 @@ def make(method):
         return Fusion()
     if method == "fusion-tta":
         return Fusion(tta=True)
+    if method == "u2h-tta":
+        return U2HumanTTA()
     if method == "birefnet-lite":
         return BiRefNetLite()
     raise ValueError(f"모르는 방법: {method}")

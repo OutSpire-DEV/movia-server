@@ -29,7 +29,8 @@ cells = [md("""
 
 비교하는 방법(위에서부터):
 - `u2h + 기존 다듬기`: 11/19 기준 방법(u2net_human_seg)
-- `fusion + HQ`: CPU용 새 방법(u2net 몸 + MODNet 가장자리, 양방향 광류·모션 블러 가장자리·품질 점수)
+- `u2h + HQ`: CPU 기본(양방향 광류·모션 블러 가장자리·품질 점수·실패 프레임 재처리)
+- `fusion + HQ`: u2net 몸 + MODNet 가장자리(반투명은 살지만 들고 있는 물건 색이 번질 수 있음)
 - `BiRefNet-matting + HQ`: GPU 매팅 모델(MIT)
 - `BiRefNet + ViTMatte + HQ`: 트라이맵으로 가장자리 다시 풀기(ViTMatte 학습 데이터 약관 확인 전까지 실제 서비스에는 안 씀)
 """),
@@ -69,6 +70,7 @@ def go(label, seg, refine="hq"):
     print(label, timing[label])
 
 go("u2h_old", "u2h", refine="basic")
+go("u2h_hq", "u2h")
 go("fusion_hq", "fusion")
 b = gpu_segment.BiRefNetHF("ZhengPeng7/BiRefNet-matting")
 go("birefnet_hq", b)

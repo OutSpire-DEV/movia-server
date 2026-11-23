@@ -24,8 +24,8 @@ from . import media, quality
 from .refine import Refiner, RefinerHQ
 from .segment import make
 
-DEFAULT_METHOD = os.environ.get("MOVIA_SEG_METHOD", "fusion")
-FALLBACK_METHOD = os.environ.get("MOVIA_FALLBACK_METHOD", "fusion-tta")
+DEFAULT_METHOD = os.environ.get("MOVIA_SEG_METHOD", "u2h")
+FALLBACK_METHOD = os.environ.get("MOVIA_FALLBACK_METHOD", "u2h-tta")
 
 
 def checker(h, w, s=24):
@@ -216,7 +216,7 @@ def main():
     ap.add_argument("out_dir")
     ap.add_argument("--method", default=DEFAULT_METHOD,
                     choices=["mediapipe", "rembg-human", "rembg-isnet", "birefnet", "u2h", "modnet", "fusion",
-                             "fusion-tta", "birefnet-lite"])
+                             "fusion-tta", "u2h-tta", "birefnet-lite"])
     ap.add_argument("--refine", default="hq", choices=["hq", "basic"])
     ap.add_argument("--fallback", default=FALLBACK_METHOD)
     ap.add_argument("--max-seconds", type=float, default=60)

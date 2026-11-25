@@ -53,6 +53,8 @@ enum NotificationType {
   COMMENT
   FOLLOW
   FRAME_READY
+  /// 서버 합성이 끝남(게시 화면으로)
+  COMPOSITE_DONE
 }
 
 enum ReportTarget {
@@ -69,6 +71,8 @@ enum UploadKind {
   AVATAR
   /// 편집기에 넣을 내 영상·사진(키: edit-asset/{userId}/...)
   EDIT_ASSET
+  /// 서버 합성용 카메라 원본(키: camera-raw/{userId}/...)
+  CAMERA_RAW
 }
 
 enum UploadStatus {
@@ -117,6 +121,7 @@ model User {
   uploads       UploadSession[]
   edits         Edit[]
   frameSaves    FrameSave[]
+  composites    CompositeJob[]
 
   @@unique([provider, providerId])
   @@index([nickname])
@@ -179,6 +184,9 @@ model Frame {
   song           Song?       @relation(fields: [songId], references: [id])
   tags           String[]
   useCount       Int         @default(0)
+  /// 1 쉬움 · 2 보통 · 3 어려움(크리에이터가 정함)
+  difficulty     Int?
+  bpm            Int?
   /// 낙관적 동시성: 수정할 때마다 +1, PATCH에 version을 보내면 다를 때 409
   version        Int         @default(1)
   createdAt      DateTime    @default(now())
@@ -322,6 +330,7 @@ model ProcessingJob {
   frameId     String
   frame       Frame     @relation(fields: [frameId], references: [id], onDelete: Cascade)
   status      JobStatus @default(QUEUED)
+  progress    Int        @default(0)
   attempts    Int       @default(0)
   lastError   String?
   result      Json?
@@ -368,6 +377,32 @@ model Edit {
 }
 
 /// 서버 최종 렌더(ffmpeg). 렌더 워커가 claim → progress → complete/fail. ProcessingJob과 같은 임대·재시도 규칙
+/// 서버 합성: 카메라 원본 + 프레임 → 자연스러운 합성 영상(워커 또는 Render Workflows가 처리)
+model CompositeJob {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  frameId    String
+  camKey     String
+  /// heightRatio·side·scene·look·frameOffsetMs
+  options    Json?
+  status     JobStatus @default(QUEUED)
+  progress   Int       @default(0)
+  attempts   Int       @default(0)
+  lastError  String?
+  outputKey  String?
+  durationMs Int?
+  /// 워커가 남긴 합성 보고(배치 방식·카메라 이동·색 차이 등)
+  report     Json?
+  createdAt  DateTime  @default(now())
+  startedAt  DateTime?
+  leaseUntil DateTime?
+  finishedAt DateTime?
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
 model RenderJob {
   id         String    @id @default(cuid())
   editId     String

@@ -1,0 +1,4 @@
+# Render Workflows 서비스용(requirements.txt에 더해서). Python 3.11 이상
+render>=1.7.0
+mediapipe>=0.10.14
+static-ffmpeg>=2.7

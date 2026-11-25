@@ -12,7 +12,9 @@
 """
 import argparse
 import json
+import os
 import subprocess
+import tempfile
 
 import cv2
 import numpy as np
@@ -107,7 +109,26 @@ def place(fg, a, x, h_frac):
 
 
 def composite(bg, fg, a, o, cs, fs):
-    """한 프레임 보정 합성. cs/fs = 이 프레임 시점의 카메라/프레임 통계."""
+    """한 프레임 보정 합성. cs/fs = 이 프레임 시점의 카메라/프레임 통계.
+    크리에이터 주변(알파 bbox + 라이트 랩·그림자 여유)만 계산해서 빠르게 한다(전체 화면 대비 3~5배)."""
+    mode, amt = o["mode"], o["color"]
+    if mode in ("camToFrame", "middle"):
+        return _composite_full(bg, fg, a, o, cs, fs)
+    ys, xs = np.where(a > 0.003)
+    if not len(ys):
+        return bg
+    pad = int(o["wrap_radius"] * 2 + 8)
+    span = max(int((xs.max() - xs.min()) * 0.7), 40)
+    y0, y1 = max(int(ys.min()) - pad, 0), min(int(ys.max()) + int(H * 0.06) + pad, H)
+    x0, x1 = max(int(xs.min()) - max(pad, span // 2), 0), min(int(xs.max()) + max(pad, span // 2) + 1, W)
+    out = bg.copy()
+    out[y0:y1, x0:x1] = _composite_full(bg[y0:y1, x0:x1], fg[y0:y1, x0:x1], a[y0:y1, x0:x1], o, cs, fs, full_w=W)
+    return out
+
+
+def _composite_full(bg, fg, a, o, cs, fs, full_w=None):
+    """영역(bg·fg·a 같은 크기) 하나를 합성. full_w = 조명 기울기용 전체 폭(영역이면 W)."""
+    h, w = a.shape
     mode, amt = o["mode"], o["color"]
     mid = {"mean": 0.5 * (cs["mean"] + fs["mean"]), "std": 0.5 * (cs["std"] + fs["std"])}
     bgf = bg.astype(np.float32)
@@ -130,20 +151,20 @@ def composite(bg, fg, a, o, cs, fs):
         fgf = fg.astype(np.float32)
     # 조명 방향(가로만, 대략)
     if o["light"] > 0 and a.max() > 0:
-        xs = np.where(a.max(0) > 0.5)[0]
-        if len(xs):
-            cx, half = xs.mean(), max((xs.max() - xs.min()) / 2, 1)
-            ramp = np.clip((np.arange(W) - cx) / half, -1, 1)[None, :, None]
+        cols = np.where(a.max(0) > 0.5)[0]
+        if len(cols):
+            cx, half = cols.mean(), max((cols.max() - cols.min()) / 2, 1)
+            ramp = np.clip((np.arange(w) - cx) / half, -1, 1)[None, :, None]
             fgf *= 1 + o["light"] * 0.2 * ramp * cs["dir_x"]
-    # 접지 그림자
+    # 접지 그림자(발밑 타원, 빛이 오는 반대쪽으로 조금 밀림)
     if o["shadow"] > 0:
-        ys, xs = np.where(a > 0.5)
-        if len(ys):
-            fy = ys.max()
-            fx = xs[ys >= fy - 4].mean()
-            span = max(xs.max() - xs.min(), 40) * 0.6
-            yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-            d = ((xx - fx) / span) ** 2 + ((yy - fy) / (H * 0.022)) ** 2
+        yy_, xx_ = np.where(a > 0.5)
+        if len(yy_):
+            fy = yy_.max()
+            fx = xx_[yy_ >= fy - 4].mean() - cs["dir_x"] * 12
+            sp = max(xx_.max() - xx_.min(), 40) * 0.6
+            yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+            d = ((xx - fx) / sp) ** 2 + ((yy - fy) / (H * 0.022)) ** 2
             sh = np.exp(-d * 1.6) * o["shadow"] * 0.7
             bgf *= (1 - sh)[..., None]
     # 라이트 랩
@@ -165,18 +186,52 @@ DEFAULTS = {"mode": "frameToCam", "color": 0.8, "wrap": 0.35, "wrap_radius": 14,
             "match_grain": 1.0, "shadow": 0.45, "light": 0.25}
 
 
-def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare=None, opts=None, max_seconds=60):
+def loop_frames(stacked_path, fw, fh2, skip=0):
+    """프레임 영상이 카메라보다 짧으면 처음부터 다시(안무 반복). 길면 카메라 길이에서 끝남.
+    skip = 앞에서 건너뛸 프레임 수(촬영을 안무 중간부터 시작했을 때 박자 맞춤)."""
+    while True:
+        got = False
+        for f in media.read_frames(stacked_path, fw, fh2):
+            got = True
+            if skip > 0:
+                skip -= 1
+                continue
+            yield f
+        if not got:
+            return
+
+
+def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare=None, opts=None, max_seconds=60,
+        scene=True, layout=None, height_ratio=0.95, track=True, occlusion=True, audio=True, progress=None,
+        side="auto", frame_offset_ms=0):
+    """scene=True: 사용자 위치·카메라 움직임·앞뒤 순서를 분석해 '같이 있는 것처럼' 놓음(scene.py).
+    scene=False: 예전처럼 고정 위치(x = 왼쪽 끝 비율, h_frac = 키 비율)."""
     o = {**DEFAULTS, **(opts or {})}
     info = media.probe(stacked_path)
     fw, fh = info["width"], info["height"] // 2
-    # 1) 통계(5프레임마다)
+    an = None
+    if scene:
+        from .scene import SceneAnalyzer
+        an = SceneAnalyzer(keep_masks=occlusion)
+    # 1) 통계(5프레임마다) + 장면 분석(매 프레임)
     cam_s, frm_s = {}, {}
-    for i, (bg, st) in enumerate(zip(read_cover(cam_path), media.read_frames(stacked_path, fw, fh * 2))):
-        if i >= max_seconds * 30:
+    aspects, ref_samples = [], []
+    total = int(max_seconds * 30)
+    skip = int(round(frame_offset_ms / 1000 * 30))
+    for i, (bg, st) in enumerate(zip(read_cover(cam_path), loop_frames(stacked_path, fw, fh * 2, skip))):
+        if i >= total:
             break
+        if an:
+            an.feed(bg)
+        if progress and i % 30 == 0:
+            progress(min(45, int(45 * i / max(total, 1))))
         if i % 5:
             continue
         a = st[fh:, :, 0].astype(np.float32) / 255
+        yy, xx = np.where(a > 0.5)
+        if len(yy) > 200:
+            aspects.append((np.percentile(xx, 98) - np.percentile(xx, 2)) / max(yy.max() - yy.min(), 1))
+            ref_samples.append((float(yy.max()), float(yy.min()), float(np.median(xx))))
         cam_s[i] = stats(bg)
         frm_s[i] = stats(np.ascontiguousarray(st[:fh]), a)
     n = max(cam_s) + 1
@@ -188,20 +243,36 @@ def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare
             out[k] = smooth_series({i: [v[k]] for i, v in src.items()}, n)[:, 0]
         return out
     cs_all, fs_all = series(cam_s), series(frm_s)
-    # 2) 합성 + 인코딩
+    plan = None
+    if an:
+        an.close()
+        from .scene import creator_ref
+        cref = creator_ref(ref_samples, fh)
+        plan = an.finish(float(np.median(aspects)) if aspects else 0.35, layout=layout, height_ratio=height_ratio, track=track, side=side)
+    # 2) 합성 + 인코딩(소리는 뒤에 카메라 원본에서 붙임)
     vf = []
     if lut:
         vf = ["-vf", f"lut3d=file='{lut}':interp=trilinear"]
-    enc = media.Writer(out_path, W, H, 30, "bgr24",
+    has_audio = audio and media.probe(cam_path).get("audio", False)
+    video_out = out_path if not has_audio else os.path.join(tempfile.mkdtemp(prefix="movia_mux_"), "v.mp4")
+    enc = media.Writer(video_out, W, H, 30, "bgr24",
                        [*vf, "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p",
                         "-movflags", "+faststart"])
     pick = None
-    for i, (bg, st) in enumerate(zip(read_cover(cam_path), media.read_frames(stacked_path, fw, fh * 2))):
+    for i, (bg, st) in enumerate(zip(read_cover(cam_path), loop_frames(stacked_path, fw, fh * 2, skip))):
         if i >= n:
             break
         fg = st[:fh].astype(np.float32)
         a = st[fh:, :, 0].astype(np.float32) / 255
-        fgc, ac = place(fg, a, x, h_frac)
+        if plan:
+            from .scene import occlude, place_at
+            fgc, ac = place_at(fg, a, plan["x"][i], plan["y"][i], plan["h"][i], plan["mirror"], ref=cref)
+            if occlusion:
+                ac = occlude(ac, an.user_mask(i), plan["user_feet"][i], plan["y"][i])
+        else:
+            fgc, ac = place(fg, a, x, h_frac)
+        if progress and i % 30 == 0:
+            progress(45 + min(50, int(50 * i / max(n, 1))))
         at = lambda s: {k: s[k][i] for k in s}
         out = composite(bg, fgc, ac, o, at(cs_all), at(fs_all))
         enc.write(out)
@@ -209,6 +280,9 @@ def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare
             plain = np.clip(fgc * ac[..., None] + bg.astype(np.float32) * (1 - ac[..., None]), 0, 255).astype(np.uint8)
             pick = (plain, out)
     enc.close()
+    if has_audio:
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", video_out, "-i", cam_path, "-map", "0:v", "-map", "1:a:0",
+                        "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", out_path], check=True)
     if compare and pick:
         plain, out = pick
         if lut:  # 비교 이미지에도 LUT 반영(ffmpeg로 한 장 처리)
@@ -224,7 +298,9 @@ def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare
             "frame_mean_lab": [round(float(v), 1) for v in fs_all["mean"][mid]],
             "sharp_ratio": round(float(cs_all["sharp"][mid] / max(fs_all["sharp"][mid], 1e-3)), 2),
             "noise_cam": round(float(cs_all["noise"][mid]), 2), "noise_frame": round(float(fs_all["noise"][mid]), 2),
-            "light_dir_x": round(float(cs_all["dir_x"][mid]), 2)}
+            "light_dir_x": round(float(cs_all["dir_x"][mid]), 2),
+            "placement": plan["mode"] if plan else "fixed", "audio": bool(has_audio),
+            "camera_shift_px": [round(float(plan["x"][-1] - plan["x"][0]), 1), round(float(plan["y"][-1] - plan["y"][0]), 1)] if plan else None}
 
 
 def apply_lut_image(img, lut):
@@ -245,11 +321,14 @@ def main():
     ap.add_argument("--lut")
     ap.add_argument("--compare")
     ap.add_argument("--max-seconds", type=float, default=60)
+    ap.add_argument("--no-scene", action="store_true", help="자동 배치·추적·가림 끄기(고정 위치)")
+    ap.add_argument("--height-ratio", type=float, default=0.95, help="크리에이터 키 / 사용자 키")
     for k, v in DEFAULTS.items():
         ap.add_argument("--" + k.replace("_", "-"), type=type(v), default=v)
     a = ap.parse_args()
     opts = {k: getattr(a, k) for k in DEFAULTS}
-    print(json.dumps(run(a.cam, a.stacked, a.out, a.x, a.h, a.lut, a.compare, opts, a.max_seconds), ensure_ascii=False))
+    print(json.dumps(run(a.cam, a.stacked, a.out, a.x, a.h, a.lut, a.compare, opts, a.max_seconds,
+                         scene=not a.no_scene, height_ratio=a.height_ratio), ensure_ascii=False))
 
 
 if __name__ == "__main__":

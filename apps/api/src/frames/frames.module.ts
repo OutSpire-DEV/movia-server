@@ -6,6 +6,7 @@ import { AuthUser, CurrentUser, Public } from '../common/decorators';
 import { CursorQuery, cursorArgs, page } from '../common/pagination';
 import { PrismaService } from '../common/prisma.service';
 import { toFrame } from '../common/views';
+import { startWorkflowTask } from '../common/workflows';
 import { CreatorsModule, CreatorsService } from '../creators/creators.module';
 import { UploadsModule, UploadsService } from '../uploads/uploads.module';
 
@@ -29,6 +30,8 @@ export class CreateFrameDto {
   @IsOptional() @IsString() songId?: string;
   @IsOptional() @ValidateNested() @Type(() => FrameLayout) layout?: FrameLayout;
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) tags?: string[];
+  @ApiPropertyOptional({ minimum: 1, maximum: 3, description: '난이도 1 쉬움 · 2 보통 · 3 어려움' }) @IsOptional() @IsInt() @Min(1) @Max(3) difficulty?: number;
+  @ApiPropertyOptional({ description: '박자(BPM, 모르면 비움)' }) @IsOptional() @IsInt() @Min(40) @Max(240) bpm?: number;
 }
 
 export class UpdateFrameDto {
@@ -39,11 +42,15 @@ export class UpdateFrameDto {
   @IsOptional() @IsString() songId?: string;
   @IsOptional() @ValidateNested() @Type(() => FrameLayout) layout?: FrameLayout;
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) tags?: string[];
+  @IsOptional() @IsInt() @Min(1) @Max(3) difficulty?: number;
+  @IsOptional() @IsInt() @Min(40) @Max(240) bpm?: number;
 }
 
 export class FrameQuery extends CursorQuery {
   @ApiPropertyOptional({ description: '크리에이터 handle로 거르기' }) @IsOptional() @IsString() creator?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() tag?: string;
+  @ApiPropertyOptional({ description: '난이도 이하만(1~3, 초보는 1)' }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(3) maxDifficulty?: number;
+  @ApiPropertyOptional({ description: '이 길이(ms) 이하만' }) @IsOptional() @Type(() => Number) @IsInt() @Min(1000) maxDurationMs?: number;
 }
 
 @Injectable()
@@ -53,7 +60,11 @@ export class FramesService {
   async list(q: FrameQuery) {
     const { limit, ...args } = cursorArgs(q);
     const rows = await this.prisma.frame.findMany({
-      where: { status: 'PUBLISHED', ...(q.creator ? { creator: { handle: q.creator } } : {}), ...(q.tag ? { tags: { has: q.tag } } : {}) },
+      where: {
+        status: 'PUBLISHED', ...(q.creator ? { creator: { handle: q.creator } } : {}), ...(q.tag ? { tags: { has: q.tag } } : {}),
+        ...(q.maxDifficulty ? { OR: [{ difficulty: { lte: q.maxDifficulty } }, { difficulty: null }] } : {}),
+        ...(q.maxDurationMs ? { durationMs: { lte: q.maxDurationMs } } : {}),
+      },
       orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
       include: { creator: true, song: true },
       ...args,
@@ -105,11 +116,13 @@ export class FramesService {
       data: {
         creatorId: c.id, title: dto.title, description: dto.description, songId: dto.songId, tags: dto.tags ?? [],
         layout: (dto.layout ?? { x: 0.7, y: 0.55, scale: 0.9, mirror: false, depth: 'front' }) as any,
-        sourceKey: dto.sourceKey, status: dto.sourceKey ? 'PROCESSING' : 'DRAFT',
+        sourceKey: dto.sourceKey, status: dto.sourceKey ? 'PROCESSING' : 'DRAFT', difficulty: dto.difficulty, bpm: dto.bpm,
         ...(dto.sourceKey ? { jobs: { create: { type: 'FRAME_MATTING' } } } : {}),
       },
-      include: { creator: true, song: true },
+      include: { creator: true, song: true, jobs: { select: { id: true } } },
     });
+    // Render Workflows가 설정돼 있으면 바로 배경 제거 실행(아니면 워커가 claim)
+    for (const j of f.jobs) void startWorkflowTask('make_frame', j.id);
     return toFrame(f);
   }
 
@@ -144,7 +157,7 @@ export class FramesService {
       where: { creatorId: c.id }, orderBy: { createdAt: 'desc' },
       include: { creator: true, song: true, jobs: { orderBy: { createdAt: 'desc' }, take: 1 }, _count: { select: { posts: true } } },
     });
-    return rows.map((f) => ({ ...toFrame(f), postCount: f._count.posts, job: f.jobs[0] ? { status: f.jobs[0].status, lastError: f.jobs[0].lastError } : null }));
+    return rows.map((f) => ({ ...toFrame(f), postCount: f._count.posts, job: f.jobs[0] ? { status: f.jobs[0].status, progress: f.jobs[0].progress, lastError: f.jobs[0].lastError } : null }));
   }
 }
 

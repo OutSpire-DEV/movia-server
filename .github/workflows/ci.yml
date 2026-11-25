@@ -67,5 +67,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install -r apps/worker/requirements.txt
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libegl1 libgles2
+      - uses: actions/cache@v4
+        with:
+          path: ~/.movia_models
+          key: movia-models-v1
+      - run: pip install -r apps/worker/requirements.txt mediapipe
+      # 합성 작업 시험은 샘플 영상(demo/samples)으로 실제 장면 분석·합성까지 돌림
       - run: python -m unittest discover -s apps/worker/tests -v

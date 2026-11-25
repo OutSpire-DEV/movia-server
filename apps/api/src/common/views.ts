@@ -44,6 +44,8 @@ export function toFrame(f: any) {
     alphaVideoUrl: mediaUrl(f.alphaVideoKey),
     thumbnailUrl: mediaUrl(f.thumbnailKey),
     durationMs: f.durationMs,
+    difficulty: f.difficulty ?? null,
+    bpm: f.bpm ?? null,
     layout: f.layout,
     tags: f.tags,
     useCount: f.useCount,

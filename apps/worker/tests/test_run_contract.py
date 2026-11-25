@@ -77,8 +77,11 @@ class Contract(unittest.TestCase):
         self.assertEqual(res, {"status": "DONE"})
         puts = [x for x in Fake.log if x[0] == "PUT"]
         self.assertEqual([(p[1], p[2]) for p in puts], [("/put/alpha", "video/mp4"), ("/put/thumb", "image/jpeg")])
-        post = [x for x in Fake.log if x[0] == "POST"][0]
-        self.assertEqual(post[1], "/api/v1/internal/jobs/j1/complete")
+        posts = [x for x in Fake.log if x[0] == "POST"]
+        # 진행률(10 → 90)을 먼저 알리고 마지막에 complete(크리에이터 스튜디오 진행 표시)
+        self.assertEqual([p[1] for p in posts], ["/api/v1/internal/jobs/j1/progress"] * 2 + ["/api/v1/internal/jobs/j1/complete"])
+        self.assertEqual([p[3] for p in posts[:2]], [{"progress": 10}, {"progress": 90}])
+        post = posts[-1]
         self.assertEqual(post[2], "test-token")
         # API DTO는 whitelist + forbidNonWhitelisted → 이 세 키만 보내야 함
         self.assertEqual(post[3], {"alphaKey": job["upload"]["alphaKey"], "thumbKey": job["upload"]["thumbKey"], "durationMs": 3000})

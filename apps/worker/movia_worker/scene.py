@@ -1,0 +1,203 @@
+"""팬 카메라 영상을 읽어 '크리에이터가 그 자리에 같이 있는 것처럼' 놓기 위한 장면 정보를 만든다.
+
+1) 사용자 위치: MediaPipe 사람 분할(빠름)로 매 프레임 사용자 마스크 → 발(바닥선)·머리·가운데 x·크기
+2) 자동 배치: 사용자 발과 같은 바닥선에 크리에이터 발을 놓고, 키를 사용자 키에 맞추고(비율 조절 가능),
+   사용자 옆 빈 쪽에 세운다. 사용자가 전신이 아니면(상반신만) 프레임 기본 배치를 쓴다.
+3) 카메라 움직임: 사용자를 뺀 배경의 특징점을 프레임마다 추적(광류) → 이동·확대 누적 →
+   크리에이터가 화면에 붙어 떠 있지 않고 배경과 함께 움직이게 한다.
+4) 앞뒤 순서: 사용자 발이 크리에이터 발보다 아래(= 카메라에 더 가까움)이고 둘이 겹치면,
+   사용자 마스크로 크리에이터를 가린다.
+
+모든 값은 시간축으로 부드럽게 만들어 떨림이 없게 한다.
+"""
+import cv2
+import numpy as np
+
+from . import segment
+
+AW, AH = 360, 640  # 분석 해상도(출력 720×1280의 절반)
+
+
+def _bbox(m, thr=0.5):
+    ys, xs = np.where(m > thr)
+    if len(ys) < 200:
+        return None
+    # 발 = 사람 픽셀의 아래 1% 지점(그림자·잡티에 덜 흔들리게), 머리 = 위 1%
+    return {"feet": float(np.percentile(ys, 99.5)), "head": float(np.percentile(ys, 0.5)),
+            "cx": float(np.median(xs)), "x0": float(np.percentile(xs, 2)), "x1": float(np.percentile(xs, 98)),
+            "area": float(len(ys)) / m.size}
+
+
+def _smooth(arr, sigma):
+    """NaN을 보간한 뒤 가우시안 평활."""
+    a = np.array(arr, np.float64)
+    n = len(a)
+    ok = ~np.isnan(a)
+    if not ok.any():
+        return a
+    a = np.interp(np.arange(n), np.where(ok)[0], a[ok])
+    r = int(3 * sigma)
+    if r < 1 or n < 3:
+        return a
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    k /= k.sum()
+    return np.convolve(np.pad(a, r, mode="edge"), k, "valid")
+
+
+class SceneAnalyzer:
+    """프레임을 하나씩 넣으면(feed) 사용자 마스크·카메라 움직임을 쌓고, finish()로 배치 정보를 낸다."""
+
+    def __init__(self, keep_masks=True):
+        # MediaPipe(빠름, 0.13초/프레임)가 안 되는 환경(GL 라이브러리 없음 등)이면 u2net_human_seg로 5프레임마다
+        try:
+            self.seg, self.stride = segment.MediaPipeSeg(), 1
+        except Exception:
+            self.seg, self.stride = segment.make("u2h"), 5
+        self.last = None
+        self.keep = keep_masks
+        self.masks = []      # 프레임별 사용자 마스크(AW×AH, uint8 0~255)
+        self.boxes = []      # 프레임별 bbox 또는 None
+        self.motion = []     # 프레임별 (dx, dy, s): 앞 프레임 → 이 프레임 배경 변환
+        self.prev = None
+
+    def close(self):
+        if hasattr(self.seg, "close"):
+            self.seg.close()
+
+    def feed(self, bgr):
+        small = cv2.resize(bgr, (AW, AH), interpolation=cv2.INTER_AREA)
+        if self.last is None or len(self.boxes) % self.stride == 0:
+            m = cv2.GaussianBlur(self.seg(small).astype(np.float32), (0, 0), 1.0)
+            self.last = m
+        else:
+            m = self.last
+        self.boxes.append(_bbox(m))
+        if self.keep:
+            self.masks.append((np.clip(m, 0, 1) * 255).astype(np.uint8))
+        g = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        self.motion.append(self._track(g, m))
+        self.prev = g
+
+    def _track(self, g, m):
+        if self.prev is None:
+            return (0.0, 0.0, 1.0)
+        bgmask = (cv2.dilate((m > 0.3).astype(np.uint8), np.ones((15, 15), np.uint8)) == 0).astype(np.uint8) * 255
+        pts = cv2.goodFeaturesToTrack(self.prev, maxCorners=300, qualityLevel=0.01, minDistance=8, mask=bgmask)
+        if pts is None or len(pts) < 12:
+            return (0.0, 0.0, 1.0)
+        nxt, st, _ = cv2.calcOpticalFlowPyrLK(self.prev, g, pts, None, winSize=(21, 21), maxLevel=3)
+        good = st.reshape(-1) == 1
+        if good.sum() < 10:
+            return (0.0, 0.0, 1.0)
+        M, inl = cv2.estimateAffinePartial2D(pts[good], nxt[good], method=cv2.RANSAC, ransacReprojThreshold=2.0)
+        if M is None or (inl is not None and inl.sum() < 8):
+            return (0.0, 0.0, 1.0)
+        s = float(np.sqrt(M[0, 0] ** 2 + M[1, 0] ** 2))
+        dx, dy = float(M[0, 2]), float(M[1, 2])
+        # 말이 안 되는 큰 변화(컷 전환 등)는 버림
+        if abs(dx) > AW * 0.2 or abs(dy) > AH * 0.2 or not 0.9 < s < 1.1:
+            return (0.0, 0.0, 1.0)
+        return (dx, dy, s)
+
+    def finish(self, body_aspect, layout=None, height_ratio=0.95, track=True, side="auto"):
+        """배치 계획: 프레임마다 크리에이터 발 가운데 (x, y)와 키(px), 출력 720×1280 좌표.
+
+        body_aspect = 크리에이터 몸의 가로/세로(알파 bbox 중앙값, 팔 벌림 포함). layout = 서버 Frame.layout(x, y, scale, mirror) 기본값.
+        """
+        n = len(self.boxes)
+        sx, sy = 720 / AW, 1280 / AH
+        lay = {"x": 0.5, "y": 0.98, "scale": 0.88, **(layout or {})}
+        # 처음 3초에서 사용자 전신이 보이는지
+        early = [b for b in self.boxes[: min(n, 90)] if b]
+        full = [b for b in early if b["feet"] < AH * 0.985 and b["head"] > AH * 0.01 and (b["feet"] - b["head"]) > AH * 0.3]
+        mode = "auto" if len(full) >= max(5, len(early) // 3) else "layout"
+        if mode == "auto":
+            feet = float(np.median([b["feet"] for b in full])) * sy
+            uh = float(np.median([b["feet"] - b["head"] for b in full])) * sy
+            ucx = float(np.median([b["cx"] for b in full])) * sx
+            uw = float(np.median([b["x1"] - b["x0"] for b in full])) * sx
+            ch = float(np.clip(uh * height_ratio, 1280 * 0.35, 1280 * 0.98))
+            cw = ch * body_aspect
+            # 사용자 옆 빈 쪽(공간이 더 넓은 쪽), 두 사람 사이 간격 = 몸 너비의 0.2
+            gap = 0.2 * max(uw, cw)
+            room_r, room_l = 720 - (ucx + uw / 2), ucx - uw / 2
+            right = room_r >= room_l if side not in ("left", "right") else side == "right"
+            cx = ucx + (uw / 2 + gap + cw / 2) * (1 if right else -1)
+            # 화면 밖으로 너무 나가면 안쪽으로(겹치면 아래 앞뒤 순서로 처리)
+            cx = float(np.clip(cx, cw * 0.3, 720 - cw * 0.3))
+            base = (cx, feet, ch)
+        else:
+            ch = 1280 * float(lay["scale"])
+            base = (720 * float(lay["x"]), 1280 * float(lay["y"]), ch)
+        # 카메라 움직임 누적(배경 기준 '세계' 좌표에 크리에이터를 고정)
+        cx, fy, ch = base
+        xs, ys, hs = [], [], []
+        tx, ty, ts = 0.0, 0.0, 1.0
+        for i, (dx, dy, s) in enumerate(self.motion):
+            if track and i > 0:
+                # 화면 가운데 기준 확대 + 이동(분석 해상도 → 출력 해상도)
+                tx = (tx - 360) * s + 360 + dx * sx
+                ty = (ty - 640) * s + 640 + dy * sy
+                ts *= s
+            xs.append(cx + tx if track else cx)
+            ys.append(fy + ty if track else fy)
+            hs.append(ch * ts)
+        # 너무 멀리 끌려가지 않게(화면 밖으로 사라짐 방지) + 평활
+        xs = np.clip(_smooth(xs, 2.0), -0.2 * 720, 1.2 * 720)
+        ys = np.clip(_smooth(ys, 2.0), 0.4 * 1280, 1.15 * 1280)
+        hs = np.clip(_smooth(hs, 3.0), 0.3 * 1280, 1.2 * 1280)
+        user_feet = _smooth([b["feet"] * sy if b else np.nan for b in self.boxes], 2.0)
+        return {"mode": mode, "x": xs, "y": ys, "h": hs, "user_feet": user_feet, "n": n,
+                "mirror": bool(lay.get("mirror", False))}
+
+    def user_mask(self, i, w=720, h=1280):
+        if not self.keep or i >= len(self.masks):
+            return None
+        return cv2.resize(self.masks[i], (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
+
+
+def creator_ref(samples, frame_h):
+    """크리에이터 클립 전체의 기준: 바닥에 닿은 발(아래쪽 75백분위), 몸 높이 중앙값, 가운데 x 중앙값(프레임 좌표).
+    프레임마다 다시 재지 않으므로 점프하면 실제로 떠오르고, 머리가 잠깐 잘려도 크기가 튀지 않는다."""
+    if not samples:
+        return {"feet": frame_h - 1, "body": frame_h * 0.9, "cx": None}
+    bots = np.array([b for b, _, _ in samples], np.float32)
+    tops = np.array([t for _, t, _ in samples], np.float32)
+    cxs = np.array([c for _, _, c in samples], np.float32)
+    feet = float(np.percentile(bots, 75))
+    return {"feet": feet, "body": float(max(np.median(bots - tops), 1)), "cx": float(np.median(cxs))}
+
+
+def place_at(fg, a, cx, feet_y, height, mirror=False, ref=None, w=720, h=1280):
+    """크리에이터 프레임(fg, a)을 '바닥 발' 가운데 (cx, feet_y)·키 height(px)로 놓는다. 기준(ref)은 클립 전체 값."""
+    if ref is None:
+        ys = np.where(a.max(1) > 0.5)[0]
+        top, bot = (int(ys.min()), int(ys.max())) if len(ys) else (0, a.shape[0] - 1)
+        cols0 = np.where(a.max(0) > 0.5)[0]
+        ref = {"feet": bot, "body": max(bot - top, 1), "cx": float(cols0.mean()) if len(cols0) else a.shape[1] / 2}
+    scale = height / ref["body"]
+    bw, bh = max(int(fg.shape[1] * scale), 1), max(int(fg.shape[0] * scale), 1)
+    fgs = cv2.resize(fg, (bw, bh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
+    as_ = cv2.resize(a, (bw, bh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
+    fcx = (ref["cx"] if ref["cx"] is not None else fg.shape[1] / 2) * scale
+    if mirror:
+        fgs, as_ = fgs[:, ::-1], as_[:, ::-1]
+        fcx = bw - fcx
+    x0 = int(round(cx - fcx))
+    y0 = int(round(feet_y - ref["feet"] * scale))
+    canvas_c = np.zeros((h, w, 3), np.float32)
+    canvas_a = np.zeros((h, w), np.float32)
+    xs, ys_ = max(x0, 0), max(y0, 0)
+    xe, ye = min(x0 + bw, w), min(y0 + bh, h)
+    if xe > xs and ye > ys_:
+        canvas_c[ys_:ye, xs:xe] = fgs[ys_ - y0:ye - y0, xs - x0:xe - x0]
+        canvas_a[ys_:ye, xs:xe] = as_[ys_ - y0:ye - y0, xs - x0:xe - x0]
+    return canvas_c, canvas_a
+
+
+def occlude(ca, um, user_feet, creator_feet, margin=-4.0):
+    """사용자가 더 가까우면(발이 더 아래) 겹친 곳에서 사용자가 크리에이터를 가린다."""
+    if um is None or np.isnan(user_feet) or user_feet < creator_feet + margin:
+        return ca
+    soft = cv2.GaussianBlur(um, (0, 0), 1.5)
+    return ca * (1 - np.clip((soft - 0.35) / 0.4, 0, 1))

@@ -1,4 +1,8 @@
-"""배경 제거 작업을 API에서 받아 처리하는 워커.
+"""배경 제거(프레임 만들기)와 서버 합성(카메라 원본 + 프레임) 작업을 API에서 받아 처리하는 워커.
+같은 함수(handle, handle_composite)를 Render Workflows 작업(workflows_main.py)도 그대로 쓴다.
+
+합성 작업: POST /internal/composites/claim(또는 /{id}/claim) → {jobId, camUrl, frameUrl, layout, options, upload:{outputKey, url}}
+          → /{id}/progress {progress} → /{id}/complete {outputKey, durationMs, report} / fail {reason}
 
 API 약속(apps/api/src/jobs, 헤더 X-Worker-Token). 응답은 {data: ...} 봉투:
   POST {API_URL}/internal/jobs/claim  → data = null(일 없음) 또는
@@ -73,7 +77,15 @@ def handle(job, method, process=None):
         src = os.path.join(work, "source")
         download(job["sourceUrl"], src)
         out = os.path.join(work, "out")
+        try:
+            api(f"/internal/jobs/{job['jobId']}/progress", {"progress": 10})
+        except Exception:
+            pass
         rep = process(src, out, method)
+        try:
+            api(f"/internal/jobs/{job['jobId']}/progress", {"progress": 90})
+        except Exception:
+            pass
         up = job["upload"]
         put(up["alphaUrl"], os.path.join(out, "alpha_stacked.mp4"), "video/mp4")
         import cv2
@@ -91,13 +103,77 @@ def handle(job, method, process=None):
         shutil.rmtree(work, ignore_errors=True)
 
 
+LUT_DIR = os.environ.get("MOVIA_LUTS", os.path.join(os.path.dirname(__file__), "..", "..", "..", "assets", "luts"))
+
+
+def progress_reporter(path, every=5):
+    """진행률을 every% 단위로만 보냄(요청 수 줄이기). 보내기 실패는 무시."""
+    last = [-every]
+
+    def send(p):
+        if p - last[0] >= every:
+            last[0] = p
+            try:
+                api(path, {"progress": int(p)})
+            except Exception:
+                pass
+    return send
+
+
+def handle_composite(job):
+    """합성 하나: 카메라 원본·프레임 받기 → 자연스러운 합성(harmonize, 장면 분석) → 서명 URL로 올리기 → complete."""
+    from .harmonize import run as harmonize
+    work = tempfile.mkdtemp(prefix="movia_comp_")
+    jid = job["jobId"]
+    try:
+        cam, frame, out = (os.path.join(work, n) for n in ("cam", "frame.mp4", "out.mp4"))
+        download(job["camUrl"], cam)
+        download(job["frameUrl"], frame)
+        o = job.get("options") or {}
+        look = o.get("look")
+        lut = os.path.join(LUT_DIR, f"{look}.cube") if look else None
+        if lut and not os.path.exists(lut):
+            lut = None
+        prog = progress_reporter(f"/internal/composites/{jid}/progress")
+        prog(5)
+        rep = harmonize(cam, frame, out, lut=lut, scene=o.get("scene", True), layout=job.get("layout"),
+                        height_ratio=float(o.get("heightRatio", 0.95)), side=o.get("side", "auto"),
+                        frame_offset_ms=int(o.get("frameOffsetMs", 0)), progress=prog)
+        prog(97)
+        up = job["upload"]
+        put(up["url"], out, "video/mp4")
+        dur = int(rep.get("frames", 0) / 30 * 1000)
+        return api(f"/internal/composites/{jid}/complete", {"outputKey": up["outputKey"], "durationMs": dur, "report": rep})
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def run_one(kind, job, method):
+    """작업 하나 처리. 실패하면 API에 fail(3번까지 다시 대기열)을 알리고 예외는 삼킴."""
+    jid = job["jobId"]
+    path = "/internal/jobs" if kind == "frame" else "/internal/composites"
+    try:
+        r = handle(job, method) if kind == "frame" else handle_composite(job)
+        print("완료:", kind, jid)
+        return {"ok": True, "result": r}
+    except Exception as e:
+        traceback.print_exc()
+        try:
+            api(f"{path}/{jid}/fail", {"reason": str(e)[:500]})
+        except Exception:
+            pass
+        return {"ok": False, "error": str(e)[:500]}
+
+
 def loop():
     method = os.environ.get("MOVIA_SEG_METHOD", DEFAULT_METHOD)
     wait = float(os.environ.get("POLL_SECONDS", "5"))
     print(f"워커 시작: method={method}")
     while True:
         try:
-            job = api("/internal/jobs/claim")
+            job, kind = api("/internal/composites/claim"), "composite"  # 사용자가 기다리는 합성 먼저
+            if not job:
+                job, kind = api("/internal/jobs/claim"), "frame"
         except Exception as e:  # API가 잠깐 안 될 때
             print("claim 실패:", e)
             time.sleep(wait * 2)
@@ -105,16 +181,8 @@ def loop():
         if not job:
             time.sleep(wait)
             continue
-        print("작업:", job["jobId"], job["frameId"])
-        try:
-            handle(job, method)
-            print("완료:", job["jobId"])
-        except Exception as e:
-            traceback.print_exc()
-            try:
-                api(f"/internal/jobs/{job['jobId']}/fail", {"reason": str(e)[:500]})
-            except Exception:
-                pass
+        print("작업:", kind, job["jobId"])
+        run_one(kind, job, method)
 
 
 def main():

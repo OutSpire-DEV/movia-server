@@ -708,6 +708,24 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "maxDifficulty",
+            "required": false,
+            "in": "query",
+            "description": "난이도 이하만(1~3, 초보는 1)",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "maxDurationMs",
+            "required": false,
+            "in": "query",
+            "description": "이 길이(ms) 이하만",
+            "schema": {
+              "type": "number"
+            }
           }
         ],
         "responses": {
@@ -1366,6 +1384,36 @@
         ]
       }
     },
+    "/api/v1/posts/{id}/download": {
+      "get": {
+        "description": "내 게시물만. 인스타·틱톡에 올리거나 폰에 저장할 때",
+        "operationId": "PostsController_download",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "내 영상 내려받기(서명 URL, 파일로 저장)",
+        "tags": [
+          "posts"
+        ]
+      }
+    },
     "/api/v1/posts/{id}/view": {
       "post": {
         "description": "영상 재생이 시작될 때 한 번",
@@ -1966,6 +2014,81 @@
         ]
       }
     },
+    "/api/v1/internal/jobs/{id}/claim": {
+      "post": {
+        "description": "이미 처리 중·끝났으면 data: null",
+        "operationId": "JobsController_claimOne",
+        "parameters": [
+          {
+            "name": "X-Worker-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "(Render Workflows) 이 작업 하나만 가져오기",
+        "tags": [
+          "internal (worker)"
+        ]
+      }
+    },
+    "/api/v1/internal/jobs/{id}/progress": {
+      "post": {
+        "operationId": "JobsController_progress",
+        "parameters": [
+          {
+            "name": "X-Worker-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobProgressDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "(워커) 진행률 0~100 + 임대 연장(크리에이터 스튜디오에 표시)",
+        "tags": [
+          "internal (worker)"
+        ]
+      }
+    },
     "/api/v1/internal/jobs/{id}/complete": {
       "post": {
         "operationId": "JobsController_complete",
@@ -2420,6 +2543,251 @@
           "internal (worker)"
         ]
       }
+    },
+    "/api/v1/composites": {
+      "post": {
+        "description": "1인 동시 2개까지. 완료되면 GET /composites/:id 의 videoKey로 POST /posts",
+        "operationId": "CompositesController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCompositeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "서버 합성 요청(카메라 원본 + 프레임 → 자연스러운 합성 영상)",
+        "tags": [
+          "composites"
+        ]
+      }
+    },
+    "/api/v1/composites/{id}": {
+      "get": {
+        "description": "DONE이면 url(미리보기 서명 URL)과 videoKey",
+        "operationId": "CompositesController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "합성 상태(QUEUED·RUNNING·DONE·FAILED, progress 0~100)",
+        "tags": [
+          "composites"
+        ]
+      }
+    },
+    "/api/v1/internal/composites/claim": {
+      "post": {
+        "operationId": "CompositeWorkerController_claim",
+        "parameters": [
+          {
+            "name": "X-Worker-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "(워커) 대기 중인 합성 하나 가져오기",
+        "tags": [
+          "internal (worker)"
+        ]
+      }
+    },
+    "/api/v1/internal/composites/{id}/claim": {
+      "post": {
+        "description": "이미 처리 중이거나 끝났으면 data = null",
+        "operationId": "CompositeWorkerController_claimOne",
+        "parameters": [
+          {
+            "name": "X-Worker-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "(Render Workflows) 이 합성 작업 가져오기",
+        "tags": [
+          "internal (worker)"
+        ]
+      }
+    },
+    "/api/v1/internal/composites/{id}/progress": {
+      "post": {
+        "operationId": "CompositeWorkerController_progress",
+        "parameters": [
+          {
+            "name": "X-Worker-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompositeProgressDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "(워커) 진행률 + 임대 연장",
+        "tags": [
+          "internal (worker)"
+        ]
+      }
+    },
+    "/api/v1/internal/composites/{id}/complete": {
+      "post": {
+        "operationId": "CompositeWorkerController_complete",
+        "parameters": [
+          {
+            "name": "X-Worker-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteCompositeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "(워커) 완료",
+        "tags": [
+          "internal (worker)"
+        ]
+      }
+    },
+    "/api/v1/internal/composites/{id}/fail": {
+      "post": {
+        "description": "3번까지 다시 QUEUED",
+        "operationId": "CompositeWorkerController_fail",
+        "parameters": [
+          {
+            "name": "X-Worker-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FailCompositeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "(워커) 실패",
+        "tags": [
+          "internal (worker)"
+        ]
+      }
     }
   },
   "info": {
@@ -2457,7 +2825,18 @@
       },
       "CreateFrameDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "difficulty": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 3,
+            "description": "난이도 1 쉬움 · 2 보통 · 3 어려움"
+          },
+          "bpm": {
+            "type": "number",
+            "description": "박자(BPM, 모르면 비움)"
+          }
+        }
       },
       "UpdateFrameDto": {
         "type": "object",
@@ -2473,7 +2852,8 @@
               "POST_VIDEO",
               "THUMBNAIL",
               "AVATAR",
-              "EDIT_ASSET"
+              "EDIT_ASSET",
+              "CAMERA_RAW"
             ]
           },
           "contentType": {
@@ -2502,7 +2882,8 @@
               "POST_VIDEO",
               "THUMBNAIL",
               "AVATAR",
-              "EDIT_ASSET"
+              "EDIT_ASSET",
+              "CAMERA_RAW"
             ]
           },
           "contentType": {
@@ -2594,6 +2975,10 @@
         "type": "object",
         "properties": {}
       },
+      "JobProgressDto": {
+        "type": "object",
+        "properties": {}
+      },
       "CompleteJobDto": {
         "type": "object",
         "properties": {}
@@ -2619,6 +3004,69 @@
         "properties": {}
       },
       "FailRenderDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreateCompositeDto": {
+        "type": "object",
+        "properties": {
+          "frameId": {
+            "type": "string",
+            "description": "공개된 프레임 id"
+          },
+          "camKey": {
+            "type": "string",
+            "description": "업로드 완료한 카메라 원본 key(kind=CAMERA_RAW)"
+          },
+          "heightRatio": {
+            "type": "number",
+            "default": 0.95,
+            "description": "크리에이터 키 / 내 키"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "left",
+              "right"
+            ],
+            "default": "auto",
+            "description": "크리에이터를 내 어느 쪽에"
+          },
+          "scene": {
+            "type": "boolean",
+            "default": true,
+            "description": "자동 배치·카메라 따라가기·앞뒤 순서(false면 프레임 기본 배치)"
+          },
+          "look": {
+            "type": "string",
+            "enum": [
+              "warm_film",
+              "cool_night",
+              "mono_soft",
+              "punch"
+            ],
+            "description": "전체 색감(선택)"
+          },
+          "frameOffsetMs": {
+            "type": "number",
+            "description": "촬영 시작 시점 프레임 위치(ms, 카메라와 프레임 박자 맞춤)"
+          }
+        },
+        "required": [
+          "frameId",
+          "camKey"
+        ]
+      },
+      "CompositeProgressDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CompleteCompositeDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "FailCompositeDto": {
         "type": "object",
         "properties": {}
       }

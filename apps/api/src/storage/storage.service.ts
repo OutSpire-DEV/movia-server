@@ -26,8 +26,10 @@ export class StorageService {
     return getSignedUrl(this.s3, new PutObjectCommand({ Bucket: this.bucket, Key: key, ContentType: contentType }), { expiresIn: this.ttl });
   }
 
-  presignGet(key: string) {
-    return getSignedUrl(this.s3, new GetObjectCommand({ Bucket: this.bucket, Key: key }), { expiresIn: this.ttl });
+  /** downloadName을 주면 브라우저가 파일로 저장(Content-Disposition: attachment) */
+  presignGet(key: string, downloadName?: string) {
+    const disp = downloadName ? { ResponseContentDisposition: `attachment; filename="${downloadName.replace(/[^\w.-]/g, '_')}"` } : {};
+    return getSignedUrl(this.s3, new GetObjectCommand({ Bucket: this.bucket, Key: key, ...disp }), { expiresIn: this.ttl });
   }
 
   async head(key: string): Promise<{ size: number } | null> {

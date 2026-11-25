@@ -1,7 +1,7 @@
 import { BadRequestException, Body, CanActivate, ConflictException, Controller, ExecutionContext, Get, HttpCode, Injectable, Module, NotFoundException, Param, Post, UnauthorizedException, UseGuards } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
-import { IsInt, IsOptional, IsString, Length, Min } from 'class-validator';
+import { IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator';
 import { timingSafeEqual } from 'crypto';
 import { Public } from '../common/decorators';
 import { PrismaService } from '../common/prisma.service';
@@ -31,6 +31,8 @@ export class FailJobDto {
   @IsString() @Length(1, 1000) reason!: string;
 }
 
+export class JobProgressDto { @IsInt() @Min(0) @Max(100) progress!: number; }
+
 export const MAX_ATTEMPTS = 3;
 /** 워커가 이 시간 안에 complete/fail을 못 보내면(죽었거나 멈춤) 다른 워커가 다시 가져감 */
 export const leaseSeconds = () => Number(process.env.JOB_LEASE_SECONDS ?? 900);
@@ -42,8 +44,16 @@ export const shouldRetry = (attempts: number, max = MAX_ATTEMPTS) => attempts < 
 export class JobsService {
   constructor(private prisma: PrismaService, private storage: StorageService, private noti: NotificationsService) {}
 
+  async progress(id: string, p: number) {
+    const r = await this.prisma.$executeRaw`
+      UPDATE "ProcessingJob" SET progress = GREATEST(progress, ${p}), "leaseUntil" = now() + make_interval(secs => ${leaseSeconds()})
+      WHERE id = ${id} AND status = 'RUNNING'`;
+    if (!r) throw new ConflictException({ code: 'JOB_STATE', message: 'RUNNING 상태가 아닙니다' });
+    return { jobId: id, progress: p };
+  }
+
   /** 가장 오래된 QUEUED 작업 하나를 RUNNING으로(여러 워커가 동시에 와도 하나만 가져감) */
-  async claim() {
+  async claim(onlyId?: string) {
     const lease = leaseSeconds();
     // 임대가 끝났는데 시도 횟수를 다 쓴 작업은 FAILED로(프레임도)
     await this.prisma.$transaction(async (tx) => {
@@ -59,7 +69,8 @@ export class JobsService {
         "leaseUntil" = now() + make_interval(secs => ${lease})
       WHERE id = (
         SELECT id FROM "ProcessingJob"
-        WHERE status = 'QUEUED' OR (status = 'RUNNING' AND "leaseUntil" < now() AND attempts < ${MAX_ATTEMPTS})
+        WHERE (status = 'QUEUED' OR (status = 'RUNNING' AND "leaseUntil" < now() AND attempts < ${MAX_ATTEMPTS}))
+          AND (${onlyId ?? null}::text IS NULL OR id = ${onlyId ?? null}::text)
         ORDER BY "createdAt" LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING id, "frameId"`;
     if (!rows.length) return null;
@@ -143,6 +154,20 @@ export class JobsController {
   @ApiOperation({ summary: '(워커) 작업 가져오기(POST도 같음)' })
   claim() {
     return this.svc.claim();
+  }
+
+  @Post(':id/claim')
+  @HttpCode(200)
+  @ApiOperation({ summary: '(Render Workflows) 이 작업 하나만 가져오기', description: '이미 처리 중·끝났으면 data: null' })
+  claimOne(@Param('id') id: string) {
+    return this.svc.claim(id);
+  }
+
+  @Post(':id/progress')
+  @HttpCode(200)
+  @ApiOperation({ summary: '(워커) 진행률 0~100 + 임대 연장(크리에이터 스튜디오에 표시)' })
+  progress(@Param('id') id: string, @Body() dto: JobProgressDto) {
+    return this.svc.progress(id, dto.progress);
   }
 
   @Post(':id/complete')

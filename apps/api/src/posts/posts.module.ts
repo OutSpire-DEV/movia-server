@@ -10,6 +10,7 @@ import { AuthUser, CurrentUser, Public } from '../common/decorators';
 import { mediaUrl } from '../common/media';
 import { CursorQuery, cursorArgs, page } from '../common/pagination';
 import { PrismaService } from '../common/prisma.service';
+import { StorageService } from '../storage/storage.service';
 import { postInclude, toPost, visibleWhere } from '../common/views';
 import { NotificationsService } from '../notifications/notifications.module';
 import { UploadsModule, UploadsService } from '../uploads/uploads.module';
@@ -47,7 +48,7 @@ export class ReportDto {
 
 @Injectable()
 export class PostsService {
-  constructor(private prisma: PrismaService, private uploads: UploadsService, private users: UsersService, private noti: NotificationsService) {}
+  constructor(private prisma: PrismaService, private uploads: UploadsService, private users: UsersService, private noti: NotificationsService, private storage: StorageService) {}
 
   private async visible(id: string, meId?: string) {
     const p = await this.prisma.post.findFirst({ where: { AND: [{ id }, visibleWhere(meId, await this.users.followingIds(meId))] }, include: postInclude(meId) });
@@ -68,6 +69,13 @@ export class PostsService {
       this.prisma.frame.update({ where: { id: dto.frameId }, data: { useCount: { increment: 1 } } }),
     ]);
     return toPost(p);
+  }
+
+  async download(userId: string, id: string) {
+    const p = await this.prisma.post.findUnique({ where: { id }, select: { userId: true, videoKey: true, deletedAt: true } });
+    if (!p || p.deletedAt) throw new NotFoundException('영상을 찾을 수 없습니다');
+    if (p.userId !== userId) throw new ForbiddenException('내 영상만 내려받을 수 있습니다');
+    return { url: await this.storage.presignGet(p.videoKey, `movia-${id}.mp4`), expiresIn: Number(process.env.PRESIGN_TTL_SECONDS ?? 900) };
   }
 
   async get(id: string, meId?: string) {
@@ -205,6 +213,12 @@ export class PostsController {
   @ApiOperation({ summary: '영상 상세(시청)' })
   get(@Param('id') id: string, @CurrentUser() u?: AuthUser) {
     return this.svc.get(id, u?.id);
+  }
+
+  @Get('posts/:id/download')
+  @ApiOperation({ summary: '내 영상 내려받기(서명 URL, 파일로 저장)', description: '내 게시물만. 인스타·틱톡에 올리거나 폰에 저장할 때' })
+  download(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.svc.download(u.id, id);
   }
 
   @Patch('posts/:id')

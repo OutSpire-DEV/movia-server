@@ -44,6 +44,11 @@ services:
         value: "true"
       - key: AUTO_APPROVE_CREATORS
         value: "true"
+      # Render Workflows(배경 제거·서버 합성): 워크플로 서비스를 만든 뒤 넣음. 비우면 워커가 /internal/.../claim으로 처리
+      - key: RENDER_API_KEY
+        sync: false
+      - key: RENDER_WORKFLOW
+        sync: false
 
   # 배경 제거 워커(나중, 실제 서비스): feat/worker 브랜치의 apps/worker를 합친 뒤 주석을 풀어 사용.
   # 대회 기간에는 로컬에서 미리 처리(배포가이드.md 1-4). 512MB로는 모자랄 수 있어 standard(2GB) 이상.

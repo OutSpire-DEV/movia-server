@@ -63,6 +63,27 @@ const { data } = await r.json(); // data.accessToken 저장
 // 데모: POST /auth/guest { nickname } 로 바로 토큰
 ```
 
+## 서버 합성 · Render Workflows (11/25)
+
+촬영 화면에서는 브라우저가 가볍게 겹쳐 보여 주고, **게시용 영상은 서버가 합성**한다(`apps/worker/movia_worker/harmonize.py` + `scene.py`).
+
+- 사용자 발·키를 찾아 크리에이터를 **같은 바닥선·비슷한 키로 사용자 옆 빈 쪽**에 세움(`side`: auto·left·right, `heightRatio`)
+- 손떨림·패닝을 배경 특징점으로 추적해 크리에이터가 **배경과 함께 움직임**
+- 사용자가 더 가까우면(발이 더 아래) **사용자가 크리에이터를 가림**
+- 색·밝기 맞추기, 흐림·노이즈 맞추기, 라이트 랩, 발밑 그림자, 전체 색감(`look`: warm_film·cool_night·mono_soft·punch), **카메라 소리 유지**
+- 크기·발 위치는 클립 전체 기준이라 점프하면 실제로 떠오름
+
+흐름: 업로드 `kind=CAMERA_RAW` → `POST /composites {frameId, camKey, side?, heightRatio?, look?, frameOffsetMs?}` → `GET /composites/:id`(progress 0~100) → DONE이면 `videoKey`로 `POST /posts`. 완료되면 알림 `COMPOSITE_DONE`.
+
+처리 위치:
+- **Render Workflows**(권장): API 환경변수 `RENDER_API_KEY`·`RENDER_WORKFLOW`가 있으면 작업이 생기는 즉시 `POST https://api.render.com/v1/task-runs`로 `make_frame`·`composite_post` run을 띄움(작업당 4 CPU·8GB, `apps/worker/workflows_main.py`)
+- 없으면 상시 워커 `python -m movia_worker.run`이 `/internal/composites/claim`·`/internal/jobs/claim`으로 가져감
+
+Workflows 만들기(대시보드): New → Workflow → 이 저장소 → Language Python 3 → Region은 API와 같게 →
+Build `pip install -r apps/worker/requirements.txt -r apps/worker/requirements-workflows.txt && MOVIA_MODELS=./.movia_models python apps/worker/prefetch_models.py` →
+Start `python apps/worker/workflows_main.py` → 환경변수 `API_URL`(API 주소), `WORKER_TOKEN`(API와 같은 값), `MOVIA_MODELS=./.movia_models` →
+API 서비스에 `RENDER_WORKFLOW`(워크플로 이름) · `RENDER_API_KEY`(Account Settings → API Keys) 추가.
+
 ## 3. 화면별 API
 
 - 저장소 키 규칙: `{종류}/{userId}/{파일}` (`post-video/…`, `edit-asset/…`, `thumbnail/…`). 편집기 EDL 자산은 `assets/…`(기본 에셋) 또는 내 `post-video/`·`edit-asset/` 키만. 서버 렌더 결과도 `post-video/{userId}/render-{id}.mp4`로 저장되고, `GET /renders/:id`의 `videoKey`를 그대로 `POST /posts`에 넣으면 게시물이 됨
@@ -74,7 +95,7 @@ const { data } = await r.json(); // data.accessToken 저장
 | 홈 탭 | `GET /feeds/home` (안 읽은 알림 수 + 추천 10 + 구독한 사람 최신 10), 더 보기 `GET /feeds/recommended`, `GET /feeds/following`, 알림 `GET /notifications`, `GET /notifications/unread-count`, `POST /notifications/read-all` |
 | 탐색 탭 | `GET /creators`, `GET /creators/:handle`, 실시간 트렌드 `GET /feeds/trending-frames` → '챌린지 하기'는 프레임 id로 촬영 화면 |
 | 가운데 촬영 버튼 | 프레임 고르기 `GET /frames`, `GET /search?type=frames&q=`, 프레임 상세 `GET /frames/:id` (alphaVideoUrl, layout, song, 로그인 시 savedByMe), 프레임 북마크 `POST/DELETE /frames/:id/save` |
-| 촬영 후 올리기 | `POST /uploads/presign` → PUT → `POST /uploads/:id/complete` → `POST /posts` |
+| 촬영 후 올리기 | 서버 합성: 업로드(`CAMERA_RAW`) → `POST /composites` → `GET /composites/:id` → `POST /posts {videoKey}` · 브라우저 합성본 그대로: `POST /uploads/presign`(`POST_VIDEO`) → PUT → `POST /uploads/:id/complete` → `POST /posts` · 내려받기 `GET /posts/:id/download` |
 | 챌린지 탭 | hot 보드 `GET /feeds/hot?period=24h|7d|30d`, hot 크리에이터 `GET /creators/hot` |
 | 영상 보기 | `GET /posts/:id`, `POST /posts/:id/view`, 좋아요 `POST/DELETE /posts/:id/like`, 저장 `POST/DELETE /posts/:id/save`, 댓글 `GET/POST /posts/:id/comments`, `DELETE /comments/:id`, 신고 `POST /reports` |
 | 마이페이지 | `GET /me` (팔로워·팔로잉·게시물 수, premium.comingSoon), `GET /me/posts`, `GET /me/saves`, 북마크한 프레임 `GET /me/frame-saves`, `PATCH /me`, `DELETE /me`(탈퇴) |

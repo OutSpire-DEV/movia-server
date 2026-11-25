@@ -14,8 +14,10 @@ def probe(path):
     j = json.loads(out)
     s = j["streams"][0]
     num, den = s["r_frame_rate"].split("/")
+    a = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", path],
+                       capture_output=True, text=True).stdout.strip()
     return {"width": int(s["width"]), "height": int(s["height"]),
-            "fps": float(num) / float(den or 1), "duration": float(j["format"].get("duration", 0))}
+            "fps": float(num) / float(den or 1), "duration": float(j["format"].get("duration", 0)), "audio": bool(a)}
 
 
 def normalize(src, dst, short_side=720, fps=30, max_seconds=60):

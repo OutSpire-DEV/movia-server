@@ -842,6 +842,63 @@
         ]
       }
     },
+    "/api/v1/frames/{id}/save": {
+      "post": {
+        "description": "공개 프레임만. 여러 번 불러도 1개",
+        "operationId": "FramesController_save",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "프레임 북마크(나중에 이 프레임으로 촬영)",
+        "tags": [
+          "frames"
+        ]
+      },
+      "delete": {
+        "operationId": "FramesController_unsave",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "프레임 북마크 취소",
+        "tags": [
+          "frames"
+        ]
+      }
+    },
     "/api/v1/frames/{id}/publish": {
       "post": {
         "description": "READY일 때만",
@@ -867,6 +924,48 @@
           }
         ],
         "summary": "(크리에이터) 공개",
+        "tags": [
+          "frames"
+        ]
+      }
+    },
+    "/api/v1/me/frame-saves": {
+      "get": {
+        "description": "프레임 목록과 같은 모양 + savedByMe. 커서 = 프레임 id",
+        "operationId": "FrameSavesController_list",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "이전 응답의 meta.nextCursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "마이페이지: 북마크한 프레임",
         "tags": [
           "frames"
         ]
@@ -1967,6 +2066,360 @@
           "health"
         ]
       }
+    },
+    "/api/v1/edits": {
+      "post": {
+        "description": "body: { title?, edl }. 자산은 assets/… 또는 uploads/{내 id}/…만",
+        "operationId": "EditsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEditDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "편집 저장(새로)",
+        "tags": [
+          "edits"
+        ]
+      },
+      "get": {
+        "operationId": "EditsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "내 편집 목록(최근 50개)",
+        "tags": [
+          "edits"
+        ]
+      }
+    },
+    "/api/v1/edits/{id}": {
+      "get": {
+        "operationId": "EditsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "편집 불러오기",
+        "tags": [
+          "edits"
+        ]
+      },
+      "put": {
+        "description": "version이 다르면 409 VERSION_CONFLICT",
+        "operationId": "EditsController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateEditDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "편집 저장(덮어쓰기)",
+        "tags": [
+          "edits"
+        ]
+      },
+      "delete": {
+        "operationId": "EditsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "편집 삭제",
+        "tags": [
+          "edits"
+        ]
+      }
+    },
+    "/api/v1/edits/{id}/renders": {
+      "post": {
+        "description": "Idempotency-Key 권장. 1인 동시 2개까지",
+        "operationId": "EditsController_render",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "서버 렌더 요청",
+        "tags": [
+          "edits"
+        ]
+      }
+    },
+    "/api/v1/renders/{id}": {
+      "get": {
+        "description": "DONE이면 url(서명 URL)",
+        "operationId": "EditsController_status",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "렌더 상태",
+        "tags": [
+          "edits"
+        ]
+      }
+    },
+    "/api/v1/internal/renders/claim": {
+      "post": {
+        "operationId": "RenderWorkerController_claim",
+        "parameters": [
+          {
+            "name": "X-Worker-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "(렌더 워커) 렌더 작업 하나 가져오기",
+        "tags": [
+          "internal (worker)"
+        ]
+      }
+    },
+    "/api/v1/internal/renders/{id}/progress": {
+      "post": {
+        "operationId": "RenderWorkerController_progress",
+        "parameters": [
+          {
+            "name": "X-Worker-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderProgressDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "(렌더 워커) 진행률 + 임대 연장",
+        "tags": [
+          "internal (worker)"
+        ]
+      }
+    },
+    "/api/v1/internal/renders/{id}/complete": {
+      "post": {
+        "operationId": "RenderWorkerController_complete",
+        "parameters": [
+          {
+            "name": "X-Worker-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteRenderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "(렌더 워커) 완료",
+        "tags": [
+          "internal (worker)"
+        ]
+      }
+    },
+    "/api/v1/internal/renders/{id}/fail": {
+      "post": {
+        "description": "3번까지 다시 QUEUED",
+        "operationId": "RenderWorkerController_fail",
+        "parameters": [
+          {
+            "name": "X-Worker-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FailRenderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "(렌더 워커) 실패",
+        "tags": [
+          "internal (worker)"
+        ]
+      }
     }
   },
   "info": {
@@ -2019,7 +2472,8 @@
               "FRAME_SOURCE",
               "POST_VIDEO",
               "THUMBNAIL",
-              "AVATAR"
+              "AVATAR",
+              "EDIT_ASSET"
             ]
           },
           "contentType": {
@@ -2047,7 +2501,8 @@
               "FRAME_SOURCE",
               "POST_VIDEO",
               "THUMBNAIL",
-              "AVATAR"
+              "AVATAR",
+              "EDIT_ASSET"
             ]
           },
           "contentType": {
@@ -2144,6 +2599,26 @@
         "properties": {}
       },
       "FailJobDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreateEditDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "UpdateEditDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "RenderProgressDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CompleteRenderDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "FailRenderDto": {
         "type": "object",
         "properties": {}
       }

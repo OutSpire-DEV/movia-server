@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Length, Max, Min, ValidateNested } from 'class-validator';
@@ -66,7 +66,35 @@ export class FramesService {
     const f = await this.prisma.frame.findUnique({ where: { id }, include: { creator: true, song: true } });
     if (!f) throw new NotFoundException('프레임을 찾을 수 없습니다');
     if (f.status !== 'PUBLISHED' && f.creator.userId !== meId) throw new NotFoundException('프레임을 찾을 수 없습니다');
-    return toFrame(f);
+    const savedByMe = meId ? !!(await this.prisma.frameSave.findUnique({ where: { userId_frameId: { userId: meId, frameId: id } } })) : undefined;
+    return { ...toFrame(f), ...(savedByMe !== undefined ? { savedByMe } : {}) };
+  }
+
+  /** 프레임 북마크(나중에 이 프레임으로 촬영). 공개 프레임만, 여러 번 눌러도 1개 */
+  async save(userId: string, id: string) {
+    const f = await this.prisma.frame.findUnique({ where: { id }, select: { status: true } });
+    if (!f || f.status !== 'PUBLISHED') throw new NotFoundException('프레임을 찾을 수 없습니다');
+    await this.prisma.frameSave.createMany({ data: [{ userId, frameId: id }], skipDuplicates: true });
+    return { frameId: id, savedByMe: true };
+  }
+
+  async unsave(userId: string, id: string) {
+    await this.prisma.frameSave.deleteMany({ where: { userId, frameId: id } });
+    return { frameId: id, savedByMe: false };
+  }
+
+  /** 내가 북마크한 프레임(최근 저장 순, 커서 = 프레임 id). 비공개로 바뀐 프레임은 뺌 */
+  async saved(userId: string, q: CursorQuery) {
+    const limit = q.limit ?? 20;
+    const rows = await this.prisma.frameSave.findMany({
+      where: { userId, frame: { status: 'PUBLISHED' } },
+      orderBy: [{ createdAt: 'desc' }, { frameId: 'desc' }],
+      take: limit + 1,
+      ...(q.cursor ? { cursor: { userId_frameId: { userId, frameId: q.cursor } }, skip: 1 } : {}),
+      include: { frame: { include: { creator: true, song: true } } },
+    });
+    const items = rows.slice(0, limit);
+    return { data: items.map((s) => ({ ...toFrame(s.frame), savedByMe: true })), meta: { nextCursor: rows.length > limit ? items[items.length - 1].frameId : null } };
   }
 
   async create(userId: string, dto: CreateFrameDto) {
@@ -122,6 +150,19 @@ export class FramesService {
 
 @ApiTags('frames')
 @ApiBearerAuth()
+@Controller('me')
+export class FrameSavesController {
+  constructor(private svc: FramesService) {}
+
+  @Get('frame-saves')
+  @ApiOperation({ summary: '마이페이지: 북마크한 프레임', description: '프레임 목록과 같은 모양 + savedByMe. 커서 = 프레임 id' })
+  list(@CurrentUser() u: AuthUser, @Query() q: CursorQuery) {
+    return this.svc.saved(u.id, q);
+  }
+}
+
+@ApiTags('frames')
+@ApiBearerAuth()
 @Controller('frames')
 export class FramesController {
   constructor(private svc: FramesService) {}
@@ -146,6 +187,19 @@ export class FramesController {
     return this.svc.get(id, u?.id);
   }
 
+  @Post(':id/save')
+  @HttpCode(200)
+  @ApiOperation({ summary: '프레임 북마크(나중에 이 프레임으로 촬영)', description: '공개 프레임만. 여러 번 불러도 1개' })
+  save(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.svc.save(u.id, id);
+  }
+
+  @Delete(':id/save')
+  @ApiOperation({ summary: '프레임 북마크 취소' })
+  unsave(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.svc.unsave(u.id, id);
+  }
+
   @Post()
   @ApiOperation({ summary: '(크리에이터) 프레임 만들기', description: 'sourceKey가 있으면 PROCESSING + 배경 제거 작업 등록 → 워커가 끝내면 READY' })
   create(@CurrentUser() u: AuthUser, @Body() dto: CreateFrameDto) {
@@ -166,5 +220,5 @@ export class FramesController {
   }
 }
 
-@Module({ imports: [CreatorsModule, UploadsModule], controllers: [FramesController], providers: [FramesService] })
+@Module({ imports: [CreatorsModule, UploadsModule], controllers: [FramesController, FrameSavesController], providers: [FramesService] })
 export class FramesModule {}

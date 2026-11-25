@@ -7,6 +7,9 @@ import { PrismaService } from '../common/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { leaseSeconds, MAX_ATTEMPTS, shouldRetry, WorkerTokenGuard } from '../jobs/jobs.module';
 
+/** 사용자 파일을 EDL 자산으로 쓸 수 있는 업로드 종류(키 앞부분) */
+export const USER_KINDS = ['post-video', 'edit-asset'] as const;
+
 /**
  * 편집기 API 초안(11/22).
  * - 브라우저: EDL 저장(/edits) → 렌더 요청(/edits/:id/renders) → 상태 확인(/renders/:id) → 완료되면 서명 URL
@@ -33,7 +36,8 @@ export function checkEdl(edl: any, userId: string): string[] {
   if (assets.length > EDL_LIMITS.assets) errs.push('자산이 너무 많음');
   for (const [id, a] of assets) {
     const src = typeof a?.src === 'string' ? a.src : '';
-    const ok = /^assets\/[\w./-]+$/.test(src) || src.startsWith(`uploads/${userId}/`);
+    // 자산 경로 = 기본 에셋(assets/...) 또는 업로드 키 규칙 {종류}/{userId}/...(post-video·edit-asset). 다른 사람 파일은 못 씀
+    const ok = /^assets\/[\w./-]+$/.test(src) || USER_KINDS.some((k) => src.startsWith(`${k}/${userId}/`));
     if (!ok || src.includes('..')) errs.push(`자산 ${id}: 허용되지 않은 경로`);
   }
   const used = new Set([...(edl.main || []), ...(edl.overlays || []), ...(edl.audio || [])].map((x: any) => x?.asset).filter(Boolean));
@@ -111,7 +115,8 @@ export class EditsService {
     if (!j || j.userId !== user.id) throw new NotFoundException('렌더를 찾을 수 없습니다');
     const url = j.status === 'DONE' && j.outputKey ? await this.storage.presignGet(j.outputKey) : null;
     const { userId, ...pub } = j;
-    return { ...pub, url };
+    // videoKey: 이 값을 그대로 POST /posts { videoKey }에 넣으면 렌더 결과가 게시물이 됨
+    return { ...pub, url, videoKey: j.status === 'DONE' ? j.outputKey : null };
   }
 
   // ── 렌더 워커용 ──
@@ -128,9 +133,10 @@ export class EditsService {
       RETURNING id, "userId", edl`;
     if (!rows.length) return null;
     const j = rows[0];
-    const outputKey = `renders/${j.userId}/${j.id}.mp4`;
+    // 결과도 업로드 키 규칙대로 post-video/{userId}/... → 끝나면 업로드 완료로 기록해 POST /posts의 videoKey로 바로 씀
+    const outputKey = `post-video/${j.userId}/render-${j.id}.mp4`;
     // 워커가 자산을 받을 서명 URL(키 → URL)과 결과를 올릴 PUT URL
-    const srcs = Object.values<any>((j.edl as any).assets || {}).map((a) => a.src as string).filter((s) => s.startsWith('uploads/'));
+    const srcs = Object.values<any>((j.edl as any).assets || {}).map((a) => a.src as string).filter((s) => USER_KINDS.some((k) => s.startsWith(`${k}/`)));
     const assetUrls: Record<string, string> = {};
     for (const s of srcs) assetUrls[s] = await this.storage.presignGet(s);
     return { renderId: j.id, edl: j.edl, assetUrls, upload: { outputKey, url: await this.storage.presignPut(outputKey, 'video/mp4') } };
@@ -144,13 +150,22 @@ export class EditsService {
     return { renderId: id, progress: p };
   }
   async complete(id: string, dto: CompleteRenderDto) {
+    const job = await this.prisma.renderJob.findUnique({ where: { id }, select: { userId: true } });
+    if (!job) throw new NotFoundException('렌더를 찾을 수 없습니다');
+    if (dto.outputKey !== `post-video/${job.userId}/render-${id}.mp4`) throw new BadRequestException('outputKey가 claim 때 받은 키와 다릅니다');
     const r = await this.prisma.renderJob.updateMany({ where: { id, status: 'RUNNING' }, data: { status: 'DONE', progress: 100, outputKey: dto.outputKey, durationMs: dto.durationMs, finishedAt: new Date(), leaseUntil: null } });
     if (!r.count) {
       const cur = await this.prisma.renderJob.findUnique({ where: { id } });
       if (cur?.status === 'DONE') return { renderId: id, status: 'DONE', alreadyDone: true };
       throw new ConflictException({ code: 'JOB_STATE', message: `RUNNING 상태가 아닙니다(${cur?.status ?? '없음'})` });
     }
-    return { renderId: id, status: 'DONE' };
+    // 렌더 결과를 '업로드 완료된 게시 영상'으로 기록 → POST /posts의 업로드 확인(assertCompleted)을 그대로 통과
+    await this.prisma.uploadSession.upsert({
+      where: { key: dto.outputKey },
+      create: { userId: job.userId, kind: 'POST_VIDEO', key: dto.outputKey, contentType: 'video/mp4', status: 'COMPLETED', completedAt: new Date() },
+      update: {},
+    });
+    return { renderId: id, status: 'DONE', videoKey: dto.outputKey };
   }
   async fail(id: string, dto: FailRenderDto) {
     const j = await this.prisma.renderJob.findUnique({ where: { id } });

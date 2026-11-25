@@ -14,6 +14,7 @@ const TYPES: Record<UploadKind, string[]> = {
   POST_VIDEO: ['video/mp4', 'video/webm', 'video/quicktime'],
   THUMBNAIL: ['image/jpeg', 'image/png', 'image/webp'],
   AVATAR: ['image/jpeg', 'image/png', 'image/webp'],
+  EDIT_ASSET: ['video/mp4', 'video/webm', 'video/quicktime', 'image/jpeg', 'image/png', 'image/webp'],
 };
 const EXT: Record<string, string> = {
   'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',

@@ -13,8 +13,8 @@ export const REPO = path.resolve(HERE, '../..');
 const FONTS = { anton: 'Anton-Regular.ttf', pacifico: 'Pacifico-Regular.ttf', blackhansans: 'BlackHanSans-Regular.ttf', dohyeon: 'DoHyeon-Regular.ttf', sans: 'DoHyeon-Regular.ttf' };
 const LUTS = new Set(['warm_film', 'cool_night', 'mono_soft', 'punch']);
 
-/** 자산 경로는 허용된 폴더(root 아래 assets/·uploads/) 안이어야 한다 */
-export function resolver(root, allowed = ['assets', 'uploads']) {
+/** 자산 경로는 허용된 폴더(root 아래 assets/, 업로드 키 규칙 post-video/·edit-asset/, 로컬 데모 uploads/) 안이어야 한다 */
+export function resolver(root, allowed = ['assets', 'post-video', 'edit-asset', 'uploads']) {
   return src => {
     const p = path.resolve(root, src);
     if (!allowed.some(a => p.startsWith(path.resolve(root, a) + path.sep))) throw new Error(`허용되지 않은 자산 경로: ${src}`);

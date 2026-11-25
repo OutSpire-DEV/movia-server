@@ -5,7 +5,7 @@ import { mediaUrl } from './media';
 export const postInclude = (meId?: string) =>
   ({
     user: { select: { id: true, nickname: true, avatarUrl: true } },
-    frame: { select: { id: true, title: true, creator: { select: { id: true, handle: true, displayName: true, avatarUrl: true } } } },
+    frame: { select: { id: true, title: true, creator: { select: { id: true, userId: true, handle: true, displayName: true, avatarUrl: true } } } },
     ...(meId
       ? { likes: { where: { userId: meId }, select: { userId: true } }, saves: { where: { userId: meId }, select: { userId: true } } }
       : {}),
@@ -50,7 +50,7 @@ export function toFrame(f: any) {
     version: f.version,
     publishedAt: f.publishedAt,
     createdAt: f.createdAt,
-    creator: f.creator ? { id: f.creator.id, handle: f.creator.handle, displayName: f.creator.displayName, avatarUrl: mediaUrl(f.creator.avatarUrl) } : undefined,
+    creator: f.creator ? { id: f.creator.id, userId: f.creator.userId, handle: f.creator.handle, displayName: f.creator.displayName, avatarUrl: mediaUrl(f.creator.avatarUrl) } : undefined,
     song: f.song ?? null,
   };
 }

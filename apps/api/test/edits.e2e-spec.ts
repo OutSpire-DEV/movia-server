@@ -1,4 +1,4 @@
-import { api, bearer, createApp, directUser } from './helpers';
+import { api, bearer, createApp, directUser, publishedFrame } from './helpers';
 
 /** 편집기 API 초안: 저장·버전 충돌·렌더 요청·워커 처리(임대)·남의 파일 차단 */
 describe('edits & renders', () => {
@@ -6,7 +6,7 @@ describe('edits & renders', () => {
   let me: { id: string; token: string }, other: { id: string; token: string };
   const W = { 'X-Worker-Token': 'test-worker-token' };
   const edl = (uid: string) => ({ version: 1, canvas: { aspect: '9:16' }, export: { resolution: 720, fps: 30 },
-    assets: { v: { kind: 'video', src: `uploads/${uid}/clip.mp4` }, m: { kind: 'audio', src: 'assets/music/movia_beat_100bpm.m4a' } },
+    assets: { v: { kind: 'video', src: `edit-asset/${uid}/clip.mp4` }, m: { kind: 'audio', src: 'assets/music/movia_beat_100bpm.m4a' } },
     main: [{ id: 'c1', type: 'clip', asset: 'v', in: 0, out: 3 }], overlays: [], audio: [{ id: 'a1', asset: 'm', start: 0 }] });
 
   beforeAll(async () => {
@@ -38,7 +38,7 @@ describe('edits & renders', () => {
     await ctx.http.post(api('/internal/renders/claim')).expect(401);
     const j = await ctx.http.post(api('/internal/renders/claim')).set(W).expect(200);
     expect(j.body.data.renderId).toBe(r.body.data.id);
-    expect(Object.keys(j.body.data.assetUrls)).toEqual([`uploads/${me.id}/clip.mp4`]);
+    expect(Object.keys(j.body.data.assetUrls)).toEqual([`edit-asset/${me.id}/clip.mp4`]);
     await ctx.http.post(api(`/internal/renders/${r.body.data.id}/progress`)).set(W).send({ progress: 40 }).expect(200);
     await ctx.http.post(api(`/internal/renders/${r.body.data.id}/progress`)).set(W).send({ progress: 10 }).expect(200);
     const mid = await ctx.http.get(api(`/renders/${r.body.data.id}`)).set(bearer(me.token)).expect(200);
@@ -50,6 +50,13 @@ describe('edits & renders', () => {
     const s = await ctx.http.get(api(`/renders/${r.body.data.id}`)).set(bearer(me.token)).expect(200);
     expect(s.body.data.status).toBe('DONE');
     expect(s.body.data.url).toContain('X-Amz-Signature=get');
+    // 렌더 결과 키는 업로드 규칙(post-video/{userId}/...)이고, 그대로 게시물 videoKey로 쓸 수 있음
+    expect(s.body.data.videoKey).toBe(`post-video/${me.id}/render-${r.body.data.id}.mp4`);
+    const f = await publishedFrame(ctx.http, ctx.prisma, ctx.app);
+    const post = await ctx.http.post(api('/posts')).set(bearer(me.token)).send({ frameId: f.frameId, title: '편집본', videoKey: s.body.data.videoKey }).expect(201);
+    expect(post.body.data.id).toBeTruthy();
+    // 남의 렌더 키로는 게시 못 함
+    await ctx.http.post(api('/posts')).set(bearer(other.token)).send({ frameId: f.frameId, title: 'x', videoKey: s.body.data.videoKey }).expect(400);
     await ctx.http.get(api(`/renders/${r.body.data.id}`)).set(bearer(other.token)).expect(404);
   });
 

@@ -67,6 +67,8 @@ enum UploadKind {
   POST_VIDEO
   THUMBNAIL
   AVATAR
+  /// 편집기에 넣을 내 영상·사진(키: edit-asset/{userId}/...)
+  EDIT_ASSET
 }
 
 enum UploadStatus {
@@ -114,6 +116,7 @@ model User {
   reports       Report[]
   uploads       UploadSession[]
   edits         Edit[]
+  frameSaves    FrameSave[]
 
   @@unique([provider, providerId])
   @@index([nickname])
@@ -182,6 +185,7 @@ model Frame {
   publishedAt    DateTime?
   posts          Post[]
   jobs           ProcessingJob[]
+  saves          FrameSave[]
 
   @@index([status, publishedAt])
   @@index([creatorId])
@@ -239,6 +243,18 @@ model Comment {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([postId, createdAt])
+}
+
+/// 프레임 북마크: "이 프레임으로 나중에 촬영하기"(영상 저장 Save와 따로)
+model FrameSave {
+  userId    String
+  frameId   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  frame     Frame    @relation(fields: [frameId], references: [id], onDelete: Cascade)
+
+  @@id([userId, frameId])
+  @@index([userId, createdAt])
 }
 
 model Save {

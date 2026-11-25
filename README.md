@@ -65,17 +65,20 @@ const { data } = await r.json(); // data.accessToken 저장
 
 ## 3. 화면별 API
 
+- 저장소 키 규칙: `{종류}/{userId}/{파일}` (`post-video/…`, `edit-asset/…`, `thumbnail/…`). 편집기 EDL 자산은 `assets/…`(기본 에셋) 또는 내 `post-video/`·`edit-asset/` 키만. 서버 렌더 결과도 `post-video/{userId}/render-{id}.mp4`로 저장되고, `GET /renders/:id`의 `videoKey`를 그대로 `POST /posts`에 넣으면 게시물이 됨
+- 토큰: 액세스 토큰 7일(`JWT_EXPIRES_IN`), 갱신 API 없음 → 401이면 다시 로그인
+
 | 화면 | API |
 |---|---|
 | 로그인 | `POST /auth/google`, (데모) `POST /auth/guest` |
 | 홈 탭 | `GET /feeds/home` (안 읽은 알림 수 + 추천 10 + 구독한 사람 최신 10), 더 보기 `GET /feeds/recommended`, `GET /feeds/following`, 알림 `GET /notifications`, `GET /notifications/unread-count`, `POST /notifications/read-all` |
 | 탐색 탭 | `GET /creators`, `GET /creators/:handle`, 실시간 트렌드 `GET /feeds/trending-frames` → '챌린지 하기'는 프레임 id로 촬영 화면 |
-| 가운데 촬영 버튼 | 프레임 고르기 `GET /frames`, `GET /search?type=frames&q=`, 프레임 상세 `GET /frames/:id` (alphaVideoUrl, layout, song) |
+| 가운데 촬영 버튼 | 프레임 고르기 `GET /frames`, `GET /search?type=frames&q=`, 프레임 상세 `GET /frames/:id` (alphaVideoUrl, layout, song, 로그인 시 savedByMe), 프레임 북마크 `POST/DELETE /frames/:id/save` |
 | 촬영 후 올리기 | `POST /uploads/presign` → PUT → `POST /uploads/:id/complete` → `POST /posts` |
 | 챌린지 탭 | hot 보드 `GET /feeds/hot?period=24h|7d|30d`, hot 크리에이터 `GET /creators/hot` |
 | 영상 보기 | `GET /posts/:id`, `POST /posts/:id/view`, 좋아요 `POST/DELETE /posts/:id/like`, 저장 `POST/DELETE /posts/:id/save`, 댓글 `GET/POST /posts/:id/comments`, `DELETE /comments/:id`, 신고 `POST /reports` |
-| 마이페이지 | `GET /me` (팔로워·팔로잉·게시물 수, premium.comingSoon), `GET /me/posts`, `GET /me/saves`, `PATCH /me`, `DELETE /me`(탈퇴) |
-| 다른 사람 | `GET /users/:id`, `GET /users/:id/posts`, 팔로우 `POST/DELETE /users/:id/follow`, `GET /users/:id/followers|following` |
+| 마이페이지 | `GET /me` (팔로워·팔로잉·게시물 수, premium.comingSoon), `GET /me/posts`, `GET /me/saves`, 북마크한 프레임 `GET /me/frame-saves`, `PATCH /me`, `DELETE /me`(탈퇴) |
+| 다른 사람 | 프레임·게시물의 `creator.userId`로 바로 팔로우. `GET /users/:id`, `GET /users/:id/posts`, 팔로우 `POST/DELETE /users/:id/follow`, `GET /users/:id/followers|following` |
 | 크리에이터 | 신청 `POST /creators/apply`, 원본 올리기(업로드 kind=FRAME_SOURCE) → `POST /frames` → 배경 제거 → READY → `POST /frames/:id/publish`, 관리 `GET /frames/studio`, 음원 `GET/POST /songs` |
 
 hot 점수 = (좋아요×2 + 댓글×3 + 조회×0.1) / (지난 시간 + 2)^1.5 — 새 영상이 반응을 빨리 얻으면 올라가고, 시간이 지나면 내려감.

@@ -63,6 +63,14 @@ const { data } = await r.json(); // data.accessToken 저장
 // 데모: POST /auth/guest { nickname } 로 바로 토큰
 ```
 
+## 대기자 페이지 · 운영 지표 (11/26)
+
+- `GET /`(= `/join`): 소개 + 대기자·가격 질문 페이지(영어, 외부 스크립트·추적 없음, `?src=` 유입 태그 저장). 데모 영상은 서버 합성 샘플(`apps/api/assets/landing/`, CC 시험 영상)
+- `POST /api/v1/waitlist`: 이메일(소문자, 1명 1줄)·역할·Tushar 팔로우 여부·가격 답(free_only·inr_49·inr_99·inr_149·inr_299·usd_equivalent)·사용 빈도·나라·유입. 이름·전화·IP 저장 안 함
+- `GET /api/v1/admin/waitlist/stats`(헤더 `X-Admin-Token` = `ADMIN_TOKEN`): 가격·역할·나라·유입별 수, 유료 의향 비율. 이메일은 내보내지 않음. 삭제 요청은 `DELETE /api/v1/admin/waitlist {email}`
+- `GET /health`(DB 지연·버전·가동 시간), `GET /health/deep`(배경 제거·합성·렌더 대기열 수, 가장 오래 기다린 작업, 24시간 실패 수)
+- 운영 문서: [docs/devops.md](docs/devops.md) (CI/CD, 마이그레이션 규칙, 모니터링·알림, 부하 시험 결과, 롤백, 백업, 장애 대응, 확장, 비용)
+
 ## 서버 합성 · Render Workflows (11/25)
 
 촬영 화면에서는 브라우저가 가볍게 겹쳐 보여 주고, **게시용 영상은 서버가 합성**한다(`apps/worker/movia_worker/harmonize.py` + `scene.py`).

@@ -2176,7 +2176,7 @@
     },
     "/health": {
       "get": {
-        "description": "DB까지 확인",
+        "description": "DB까지 확인. 종료 중이면 503(드레인)",
         "operationId": "HealthController_health",
         "parameters": [],
         "responses": {
@@ -2184,7 +2184,23 @@
             "description": ""
           }
         },
-        "summary": "헬스체크(Render healthCheckPath)",
+        "summary": "헬스체크(Render healthCheckPath·외부 가동 확인)",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/health/deep": {
+      "get": {
+        "description": "배경 제거(ProcessingJob)·서버 합성(CompositeJob)·편집 렌더(RenderJob)의 상태별 개수, 가장 오래 기다린 작업(초), 24시간 실패 수. 개인정보 없음",
+        "operationId": "HealthController_deep",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "운영 지표(작업 대기열)",
         "tags": [
           "health"
         ]
@@ -2788,6 +2804,91 @@
           "internal (worker)"
         ]
       }
+    },
+    "/api/v1/waitlist": {
+      "post": {
+        "description": "같은 이메일로 다시 내면 답만 갱신. 이름·전화·IP 저장 안 함",
+        "operationId": "WaitlistController_join",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinWaitlistDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "대기자 등록 + 가격 질문(공개)",
+        "tags": [
+          "waitlist"
+        ]
+      }
+    },
+    "/api/v1/admin/waitlist/stats": {
+      "get": {
+        "operationId": "WaitlistAdminController_stats",
+        "parameters": [
+          {
+            "name": "X-Admin-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "(운영자) 대기자 통계(가격·역할·나라·유입, 이메일 없음)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/waitlist": {
+      "delete": {
+        "description": "body { email }",
+        "operationId": "WaitlistAdminController_remove",
+        "parameters": [
+          {
+            "name": "X-Admin-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteWaitlistDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "(운영자) 삭제 요청 처리",
+        "tags": [
+          "admin"
+        ]
+      }
     }
   },
   "info": {
@@ -3103,6 +3204,69 @@
         "properties": {}
       },
       "FailCompositeDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "JoinWaitlistDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string",
+            "example": "IN"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "fan",
+              "creator"
+            ]
+          },
+          "followsTushar": {
+            "type": "boolean"
+          },
+          "priceAnswer": {
+            "type": "string",
+            "enum": [
+              "free_only",
+              "inr_49",
+              "inr_99",
+              "inr_149",
+              "inr_299",
+              "usd_equivalent"
+            ],
+            "description": "한 달에 낼 수 있는 금액(크리에이터 멤버십)"
+          },
+          "wouldUse": {
+            "type": "string",
+            "enum": [
+              "weekly",
+              "monthly",
+              "try_once",
+              "not_sure"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "description": "들어온 곳(?src=)"
+          },
+          "consent": {
+            "type": "boolean",
+            "description": "연락 동의(필수)"
+          }
+        },
+        "required": [
+          "email",
+          "role",
+          "followsTushar",
+          "priceAnswer",
+          "wouldUse",
+          "consent"
+        ]
+      },
+      "DeleteWaitlistDto": {
         "type": "object",
         "properties": {}
       }

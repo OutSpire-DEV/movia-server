@@ -265,6 +265,43 @@ model FrameSave {
   @@index([userId, createdAt])
 }
 
+enum WaitRole {
+  FAN
+  CREATOR
+}
+
+enum PriceAnswer {
+  FREE_ONLY
+  INR_49
+  INR_99
+  INR_149
+  INR_299
+  USD_EQUIVALENT
+}
+
+enum WouldUse {
+  WEEKLY
+  MONTHLY
+  TRY_ONCE
+  NOT_SURE
+}
+
+/// 대기자 + 가격 질문(오디언스 증거). 이메일·답만(이름·전화·IP 없음). 삭제 요청 시 행 삭제
+model WaitlistEntry {
+  id            String      @id @default(cuid())
+  email         String      @unique
+  country       String?     @db.VarChar(2)
+  role          WaitRole
+  followsTushar Boolean
+  priceAnswer   PriceAnswer
+  wouldUse      WouldUse
+  source        String?     @db.VarChar(40)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([createdAt])
+}
+
 model Save {
   userId    String
   postId    String

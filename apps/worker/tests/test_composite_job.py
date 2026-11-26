@@ -1,10 +1,12 @@
 """서버 합성 작업 한 번: 받기 → 장면 분석 합성 → 올리기 → complete 보고(API·저장소는 가짜)."""
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 
-from movia_worker import run
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from movia_worker import run  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SAMPLES = os.path.join(HERE, "..", "demo", "samples")

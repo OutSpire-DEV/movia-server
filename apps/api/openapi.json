@@ -3007,6 +3007,34 @@
         "type": "object",
         "properties": {}
       },
+      "CompositePlacement": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "number",
+            "example": 0.72,
+            "description": "크리에이터 발 가운데 x(0=왼쪽, 1=오른쪽)"
+          },
+          "y": {
+            "type": "number",
+            "example": 0.9,
+            "description": "크리에이터 발 높이 y(0=위, 1=아래). 위로 올릴수록 뒤에 선 것"
+          },
+          "scale": {
+            "type": "number",
+            "example": 0.6,
+            "description": "키/화면 높이. 비우면 원근(사용자 키·발 위치)으로 자동"
+          },
+          "mirror": {
+            "type": "boolean",
+            "description": "좌우 반전"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ]
+      },
       "CreateCompositeDto": {
         "type": "object",
         "properties": {
@@ -3047,6 +3075,14 @@
               "punch"
             ],
             "description": "전체 색감(선택)"
+          },
+          "placement": {
+            "description": "사용자가 정한 배치. 있으면 자동 배치 대신 이 위치(카메라 따라가기·앞뒤 가림은 그대로)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CompositePlacement"
+              }
+            ]
           },
           "frameOffsetMs": {
             "type": "number",

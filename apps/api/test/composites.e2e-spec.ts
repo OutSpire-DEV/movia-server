@@ -34,14 +34,15 @@ describe('composites & user convenience', () => {
     const camKey = await camUpload(me.token);
     // 남의 카메라 원본은 못 씀
     await ctx.http.post(api('/composites')).set(bearer(other.token)).send({ frameId: f.frameId, camKey }).expect(400);
-    const c = await ctx.http.post(api('/composites')).set(bearer(me.token)).send({ frameId: f.frameId, camKey, side: 'auto', look: 'warm_film' }).expect(202);
+    await ctx.http.post(api('/composites')).set(bearer(me.token)).send({ frameId: f.frameId, camKey, placement: { x: 0.5, y: 5 } }).expect(400);
+    const c = await ctx.http.post(api('/composites')).set(bearer(me.token)).send({ frameId: f.frameId, camKey, side: 'auto', look: 'warm_film', placement: { x: 0.72, y: 0.9, mirror: true } }).expect(202);
     const id = c.body.data.id;
     await new Promise((r) => setTimeout(r, 50));
     expect(calls.find((x) => x.body.task === 'movia-wf/composite_post')?.body.input).toEqual([id]);
     expect(calls[0].url).toMatch(/\/task-runs$/);
     // Workflows run: 이 작업만 가져감, 두 번째 claim은 null
     const j = await ctx.http.post(api(`/internal/composites/${id}/claim`)).set(W).expect(200);
-    expect(j.body.data).toMatchObject({ jobId: id, options: { side: 'auto', look: 'warm_film' } });
+    expect(j.body.data).toMatchObject({ jobId: id, options: { side: 'auto', look: 'warm_film', placement: { x: 0.72, y: 0.9, mirror: true } } });
     expect(j.body.data.camUrl).toContain(camKey);
     expect(j.body.data.upload.outputKey).toBe(`post-video/${me.id}/composite-${id}.mp4`);
     expect((await ctx.http.post(api(`/internal/composites/${id}/claim`)).set(W).expect(200)).body.data).toBeNull();

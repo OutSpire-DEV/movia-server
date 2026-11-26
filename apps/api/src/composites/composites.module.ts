@@ -1,7 +1,8 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Injectable, Module, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiPropertyOptional, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
-import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Length, Max, Min } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Length, Max, Min, ValidateNested } from 'class-validator';
 import { AuthUser, CurrentUser, Public } from '../common/decorators';
 import { PrismaService } from '../common/prisma.service';
 import { startWorkflowTask } from '../common/workflows';
@@ -17,6 +18,14 @@ import { UploadsModule, UploadsService } from '../uploads/uploads.module';
  */
 export const LUTS = ['warm_film', 'cool_night', 'mono_soft', 'punch'] as const;
 
+/** 사용자가 촬영 화면에서 끌어 놓은 크리에이터 위치(9:16 화면 비율 0~1) */
+export class CompositePlacement {
+  @ApiProperty({ example: 0.72, description: '크리에이터 발 가운데 x(0=왼쪽, 1=오른쪽)' }) @IsNumber() @Min(-0.2) @Max(1.2) x!: number;
+  @ApiProperty({ example: 0.9, description: '크리에이터 발 높이 y(0=위, 1=아래). 위로 올릴수록 뒤에 선 것' }) @IsNumber() @Min(0.3) @Max(1.2) y!: number;
+  @ApiPropertyOptional({ example: 0.6, description: '키/화면 높이. 비우면 원근(사용자 키·발 위치)으로 자동' }) @IsOptional() @IsNumber() @Min(0.15) @Max(1.5) scale?: number;
+  @ApiPropertyOptional({ description: '좌우 반전' }) @IsOptional() @IsBoolean() mirror?: boolean;
+}
+
 export class CreateCompositeDto {
   @ApiProperty({ description: '공개된 프레임 id' }) @IsString() frameId!: string;
   @ApiProperty({ description: '업로드 완료한 카메라 원본 key(kind=CAMERA_RAW)' }) @IsString() camKey!: string;
@@ -24,6 +33,8 @@ export class CreateCompositeDto {
   @ApiPropertyOptional({ enum: ['auto', 'left', 'right'], default: 'auto', description: '크리에이터를 내 어느 쪽에' }) @IsOptional() @IsIn(['auto', 'left', 'right']) side?: string;
   @ApiPropertyOptional({ default: true, description: '자동 배치·카메라 따라가기·앞뒤 순서(false면 프레임 기본 배치)' }) @IsOptional() @IsBoolean() scene?: boolean;
   @ApiPropertyOptional({ enum: LUTS, description: '전체 색감(선택)' }) @IsOptional() @IsIn(LUTS as unknown as string[]) look?: string;
+  @ApiPropertyOptional({ type: CompositePlacement, description: '사용자가 정한 배치. 있으면 자동 배치 대신 이 위치(카메라 따라가기·앞뒤 가림은 그대로)' })
+  @IsOptional() @ValidateNested() @Type(() => CompositePlacement) placement?: CompositePlacement;
   @ApiPropertyOptional({ description: '촬영 시작 시점 프레임 위치(ms, 카메라와 프레임 박자 맞춤)' }) @IsOptional() @IsInt() @Min(0) @Max(600000) frameOffsetMs?: number;
 }
 export class CompositeProgressDto { @IsInt() @Min(0) @Max(100) progress!: number; }

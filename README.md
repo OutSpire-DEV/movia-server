@@ -71,9 +71,9 @@ const { data } = await r.json(); // data.accessToken 저장
 - 손떨림·패닝을 배경 특징점으로 추적해 크리에이터가 **배경과 함께 움직임**
 - 사용자가 더 가까우면(발이 더 아래) **사용자가 크리에이터를 가림**
 - 색·밝기 맞추기, 흐림·노이즈 맞추기, 라이트 랩, 발밑 그림자, 전체 색감(`look`: warm_film·cool_night·mono_soft·punch), **카메라 소리 유지**
-- 크기·발 위치는 클립 전체 기준이라 점프하면 실제로 떠오름
+- **사용자가 직접 배치**: 촬영 화면에서 끌어 놓은 위치·크기·반전(`placement {x, y, scale?, mirror?}`, 9:16 화면 0~1). 크기를 비우면 원근으로 자동(사용자 키·발 위치로 지평선 추정 → 뒤로 갈수록 작게). 직접 배치해도 카메라 따라가기·앞뒤 가림은 그대로
 
-흐름: 업로드 `kind=CAMERA_RAW` → `POST /composites {frameId, camKey, side?, heightRatio?, look?, frameOffsetMs?}` → `GET /composites/:id`(progress 0~100) → DONE이면 `videoKey`로 `POST /posts`. 완료되면 알림 `COMPOSITE_DONE`.
+흐름: 업로드 `kind=CAMERA_RAW` → `POST /composites {frameId, camKey, placement?, side?, heightRatio?, look?, frameOffsetMs?}` → `GET /composites/:id`(progress 0~100) → DONE이면 `videoKey`로 `POST /posts`. 완료되면 알림 `COMPOSITE_DONE`.
 
 처리 위치:
 - **Render Workflows**(권장): API 환경변수 `RENDER_API_KEY`·`RENDER_WORKFLOW`가 있으면 작업이 생기는 즉시 `POST https://api.render.com/v1/task-runs`로 `make_frame`·`composite_post` run을 띄움(작업당 4 CPU·8GB, `apps/worker/workflows_main.py`)

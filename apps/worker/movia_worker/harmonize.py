@@ -203,7 +203,7 @@ def loop_frames(stacked_path, fw, fh2, skip=0):
 
 def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare=None, opts=None, max_seconds=60,
         scene=True, layout=None, height_ratio=0.95, track=True, occlusion=True, audio=True, progress=None,
-        side="auto", frame_offset_ms=0):
+        side="auto", frame_offset_ms=0, placement=None):
     """scene=True: 사용자 위치·카메라 움직임·앞뒤 순서를 분석해 '같이 있는 것처럼' 놓음(scene.py).
     scene=False: 예전처럼 고정 위치(x = 왼쪽 끝 비율, h_frac = 키 비율)."""
     o = {**DEFAULTS, **(opts or {})}
@@ -248,7 +248,7 @@ def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare
         an.close()
         from .scene import creator_ref
         cref = creator_ref(ref_samples, fh)
-        plan = an.finish(float(np.median(aspects)) if aspects else 0.35, layout=layout, height_ratio=height_ratio, track=track, side=side)
+        plan = an.finish(float(np.median(aspects)) if aspects else 0.35, layout=layout, height_ratio=height_ratio, track=track, side=side, placement=placement)
     # 2) 합성 + 인코딩(소리는 뒤에 카메라 원본에서 붙임)
     vf = []
     if lut:
@@ -300,6 +300,8 @@ def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare
             "noise_cam": round(float(cs_all["noise"][mid]), 2), "noise_frame": round(float(fs_all["noise"][mid]), 2),
             "light_dir_x": round(float(cs_all["dir_x"][mid]), 2),
             "placement": plan["mode"] if plan else "fixed", "audio": bool(has_audio),
+            "start": plan["start"] if plan else None,
+            "horizon_y": round(float(plan["horizon"]) / H, 4) if plan and plan.get("horizon") is not None else None,
             "camera_shift_px": [round(float(plan["x"][-1] - plan["x"][0]), 1), round(float(plan["y"][-1] - plan["y"][0]), 1)] if plan else None}
 
 
@@ -322,13 +324,15 @@ def main():
     ap.add_argument("--compare")
     ap.add_argument("--max-seconds", type=float, default=60)
     ap.add_argument("--no-scene", action="store_true", help="자동 배치·추적·가림 끄기(고정 위치)")
+    ap.add_argument("--place", help="사용자 배치 x,y[,scale] (0~1, 발 가운데·발 높이·키)")
     ap.add_argument("--height-ratio", type=float, default=0.95, help="크리에이터 키 / 사용자 키")
     for k, v in DEFAULTS.items():
         ap.add_argument("--" + k.replace("_", "-"), type=type(v), default=v)
     a = ap.parse_args()
     opts = {k: getattr(a, k) for k in DEFAULTS}
     print(json.dumps(run(a.cam, a.stacked, a.out, a.x, a.h, a.lut, a.compare, opts, a.max_seconds,
-                         scene=not a.no_scene, height_ratio=a.height_ratio), ensure_ascii=False))
+                         scene=not a.no_scene, height_ratio=a.height_ratio,
+                         placement=dict(zip(("x", "y", "scale"), map(float, a.place.split(",")))) if a.place else None), ensure_ascii=False))
 
 
 if __name__ == "__main__":

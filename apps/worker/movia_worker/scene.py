@@ -99,10 +99,12 @@ class SceneAnalyzer:
             return (0.0, 0.0, 1.0)
         return (dx, dy, s)
 
-    def finish(self, body_aspect, layout=None, height_ratio=0.95, track=True, side="auto"):
+    def finish(self, body_aspect, layout=None, height_ratio=0.95, track=True, side="auto", placement=None):
         """배치 계획: 프레임마다 크리에이터 발 가운데 (x, y)와 키(px), 출력 720×1280 좌표.
 
         body_aspect = 크리에이터 몸의 가로/세로(알파 bbox 중앙값, 팔 벌림 포함). layout = 서버 Frame.layout(x, y, scale, mirror) 기본값.
+        placement = 사용자가 촬영 화면에서 끌어 놓은 배치 {x: 발 가운데 0~1, y: 발 0~1, scale?: 키/화면 높이, mirror?}.
+          scale을 주면 그대로(미리보기와 결과가 같게), 비우면 원근으로 키를 정함(뒤로 갈수록 작게).
         """
         n = len(self.boxes)
         sx, sy = 720 / AW, 1280 / AH
@@ -110,8 +112,28 @@ class SceneAnalyzer:
         # 처음 3초에서 사용자 전신이 보이는지
         early = [b for b in self.boxes[: min(n, 90)] if b]
         full = [b for b in early if b["feet"] < AH * 0.985 and b["head"] > AH * 0.01 and (b["feet"] - b["head"]) > AH * 0.3]
-        mode = "auto" if len(full) >= max(5, len(early) // 3) else "layout"
-        if mode == "auto":
+        has_user = len(full) >= max(5, len(early) // 3)
+        mode = "manual" if placement else ("auto" if has_user else "layout")
+        horizon = None
+        if has_user:
+            u_feet = float(np.median([b["feet"] for b in full])) * sy
+            u_h = float(np.median([b["feet"] - b["head"] for b in full])) * sy
+            # 지평선: 평평한 바닥이면 '카메라 높이'에 해당하는 몸 지점이 지평선에 놓임.
+            # 폰을 가슴 높이(사람 키의 약 0.75)에 둔다고 보고 추정. 그 위치 사람 키 ∝ (발 y − 지평선 y)
+            horizon = u_feet - 0.75 * u_h
+        if mode == "manual":
+            cx = 720 * float(np.clip(placement.get("x", 0.5), -0.2, 1.2))
+            fy = 1280 * float(np.clip(placement.get("y", 0.95), 0.3, 1.2))
+            if placement.get("scale"):
+                ch = 1280 * float(np.clip(placement["scale"], 0.15, 1.5))
+            elif horizon is not None and fy > horizon + 20:
+                ch = float(np.clip(u_h * height_ratio * (fy - horizon) / max(u_feet - horizon, 1), 1280 * 0.15, 1280 * 1.5))
+            else:
+                ch = 1280 * float(lay["scale"])
+            base = (cx, fy, ch)
+            if "mirror" in placement:
+                lay["mirror"] = bool(placement["mirror"])
+        elif mode == "auto":
             feet = float(np.median([b["feet"] for b in full])) * sy
             uh = float(np.median([b["feet"] - b["head"] for b in full])) * sy
             ucx = float(np.median([b["cx"] for b in full])) * sx
@@ -148,7 +170,9 @@ class SceneAnalyzer:
         hs = np.clip(_smooth(hs, 3.0), 0.3 * 1280, 1.2 * 1280)
         user_feet = _smooth([b["feet"] * sy if b else np.nan for b in self.boxes], 2.0)
         return {"mode": mode, "x": xs, "y": ys, "h": hs, "user_feet": user_feet, "n": n,
-                "mirror": bool(lay.get("mirror", False))}
+                "mirror": bool(lay.get("mirror", False)), "horizon": horizon,
+                # 시작 배치(0~1): 프론트 미리보기와 맞춰 보거나 사용자가 이어서 조절할 때 씀
+                "start": {"x": round(float(xs[0]) / 720, 4), "y": round(float(ys[0]) / 1280, 4), "scale": round(float(hs[0]) / 1280, 4)}}
 
     def user_mask(self, i, w=720, h=1280):
         if not self.keep or i >= len(self.masks):

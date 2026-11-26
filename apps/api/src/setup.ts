@@ -5,7 +5,14 @@ import { ErrorFilter, EnvelopeInterceptor } from './common/http';
 
 /** main.ts와 테스트가 같이 쓰는 앱 설정 */
 export function setupApp(app: INestApplication) {
-  app.setGlobalPrefix('api/v1', { exclude: [{ path: 'health', method: RequestMethod.GET }] });
+  app.setGlobalPrefix('api/v1', {
+    exclude: [
+      { path: 'health', method: RequestMethod.GET }, { path: 'health/deep', method: RequestMethod.GET },
+      // 소개·대기자 페이지(moviaapp.xyz 첫 화면)
+      { path: '', method: RequestMethod.GET }, { path: 'join', method: RequestMethod.GET },
+      { path: 'join/demo.mp4', method: RequestMethod.GET }, { path: 'join/poster.jpg', method: RequestMethod.GET },
+    ],
+  });
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   const origins = (process.env.CORS_ORIGINS ?? 'http://localhost:5173,http://localhost:3000').split(',').map((s) => s.trim()).filter(Boolean);
   app.enableCors({ origin: origins, credentials: true, exposedHeaders: ['ETag'] });

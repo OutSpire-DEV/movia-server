@@ -24,6 +24,9 @@ services:
         generateValue: true
       - key: WORKER_TOKEN
         generateValue: true
+      # 운영자 API(대기자 통계·삭제): X-Admin-Token 헤더
+      - key: ADMIN_TOKEN
+        generateValue: true
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: CORS_ORIGINS

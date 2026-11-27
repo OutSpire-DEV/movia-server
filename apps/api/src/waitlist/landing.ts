@@ -58,7 +58,7 @@ footer{margin-top:48px;font-size:12.5px;color:var(--sub);border-top:1px solid va
   </div>
   <figure>
     <video src="/join/demo.mp4" poster="/join/poster.jpg" autoplay muted loop playsinline preload="metadata" aria-label="Sample: a dancer composited next to a person in a studio"></video>
-    <figcaption>Sample made with test footage (Creative Commons), not the creator's frames. Placement, shadow and color were done automatically.</figcaption>
+    <figcaption>Sample made with test footage, not the creator's frames. Placement, shadow and color were done automatically. Footage: "Stanky Leg - Tutorial" by El Martial (<a href="https://creativecommons.org/licenses/by/3.0/" rel="license noopener">CC BY 3.0</a>) and "Maya con abanico" by Fabiola Mastache (<a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="license noopener">CC BY-SA 4.0</a>), Wikimedia Commons, cut out, resized and composited by MOVIA.</figcaption>
   </figure>
 </section>
 

@@ -62,6 +62,11 @@ describe('요청 수 제한', () => {
     expect(await tracker({ user: { id: 'u1' }, ip: '1.1.1.1' })).toBe('u:u1');
     expect(await tracker({ ip: '1.1.1.1', ips: [] })).toBe('ip:1.1.1.1');
     expect(await tracker({ ip: '10.0.0.1', ips: ['2.2.2.2'] })).toBe('ip:2.2.2.2');
+    // Render 앞단 Cloudflare: 프록시 주소가 바뀌어도 CF-Connecting-IP로 같은 사람으로 셈
+    expect(await tracker({ ip: '172.71.1.1', ips: ['172.71.1.1'], headers: { 'cf-connecting-ip': '3.3.3.3' } })).toBe('ip:3.3.3.3');
+    expect(await tracker({ ip: '172.71.9.9', ips: ['172.71.9.9'], headers: { 'cf-connecting-ip': '2001:db8::1' } })).toBe('ip:2001:db8::1');
+    // 이상한 값이면 무시하고 기존 방식
+    expect(await tracker({ ip: '10.0.0.1', ips: ['2.2.2.2'], headers: { 'cf-connecting-ip': 'not an ip<script>' } })).toBe('ip:2.2.2.2');
   });
 });
 

@@ -30,7 +30,7 @@ services:
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: CORS_ORIGINS
-        value: https://moviaapp.xyz,https://www.moviaapp.xyz
+        value: https://movia-web.onrender.com,http://localhost:5173
       - key: S3_ENDPOINT
         sync: false
       - key: S3_REGION

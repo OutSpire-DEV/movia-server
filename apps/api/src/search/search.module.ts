@@ -31,7 +31,7 @@ export class SearchService {
         : [],
     ]);
     return {
-      creators: creators.map((c) => ({ id: c.id, handle: c.handle, displayName: c.displayName, avatarUrl: mediaUrl(c.avatarUrl) })),
+      creators: creators.map((c) => ({ id: c.id, userId: c.userId, handle: c.handle, displayName: c.displayName, avatarUrl: mediaUrl(c.avatarUrl) })),
       frames: frames.map(toFrame),
       posts: posts.map(toPost),
     };

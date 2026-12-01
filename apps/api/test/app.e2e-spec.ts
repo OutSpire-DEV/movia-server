@@ -143,6 +143,8 @@ describe('MOVIA API e2e', () => {
     expect(tf.body.data.map((f: any) => f.id)).toContain(frameId);
     const s = await http.get(api('/search?q=creator_one')).expect(200);
     expect(s.body.data.creators.map((c: any) => c.handle)).toContain('creator_one');
+    // 검색 결과에서 바로 팔로우할 수 있게 userId 포함
+    expect(s.body.data.creators.find((c: any) => c.handle === 'creator_one').userId).toEqual(expect.any(String));
   });
 
   it('좋아요 → 취소 (두 번 눌러도 1)', async () => {

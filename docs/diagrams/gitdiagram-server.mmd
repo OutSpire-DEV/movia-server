@@ -1,0 +1,130 @@
+flowchart TD
+
+subgraph group_api["API and accounts"]
+  node_api_app["API application<br/>[app.module.ts]"]
+  node_auth["Authentication<br/>[auth.module.ts]"]
+  node_uploads["Upload sessions<br/>[uploads.module.ts]"]
+  node_storage["Object storage access<br/>[storage.service.ts]"]
+  node_database[("PostgreSQL")]
+end
+
+subgraph group_frames["Frames and compositing"]
+  node_frames_api["Frame lifecycle<br/>[frames.module.ts]"]
+  node_jobs["Frame jobs<br/>[jobs.module.ts]"]
+  node_composites["Composite requests"]
+  node_songs["Frame music<br/>[songs.module.ts]"]
+end
+
+subgraph group_creation["Editing and rendering"]
+  node_editor["Editing interface<br/>[app.js]"]
+  node_preview["Browser preview<br/>[preview.js]"]
+  node_edl_time["Timeline calculations<br/>[time.js]"]
+  node_edl_keyframes["Keyframes and animation<br/>[kf.js]"]
+  node_edl_ffmpeg["Render graph<br/>[ffmpeg.js]"]
+  node_render["Server rendering<br/>[render.js]"]
+  node_render_server["Render service<br/>[server.js]"]
+end
+
+subgraph group_social["Discovery and community"]
+  node_creators["Creator profiles<br/>[creators.module.ts]"]
+  node_posts["Posts and reactions<br/>[posts.module.ts]"]
+  node_feeds["Feeds and trends<br/>[feeds.module.ts]"]
+  node_users["Profiles and follows<br/>[users.module.ts]"]
+  node_search["Search<br/>[search.module.ts]"]
+  node_notifications["Notifications"]
+end
+
+subgraph group_media["Media processing"]
+  node_cutout["Background cutout<br/>[cutout.py]"]
+  node_worker_runtime["Worker runtime<br/>[run.py]"]
+  node_harmonize["Video compositing<br/>[harmonize.py]"]
+end
+
+node_user(("User"))
+node_creator(("Creator"))
+node_object_store[("R2 or S3")]
+node_camera["Camera footage"]
+
+node_api_app -->|"registers"| node_auth
+node_api_app -->|"registers"| node_uploads
+node_api_app -->|"registers"| node_frames_api
+node_api_app -->|"registers"| node_composites
+node_api_app -->|"registers"| node_posts
+node_api_app -->|"registers"| node_feeds
+node_api_app -->|"registers"| node_creators
+node_api_app -->|"registers"| node_users
+node_api_app -->|"registers"| node_search
+node_api_app -->|"registers"| node_songs
+node_user -->|"signs in"| node_auth
+node_creator -->|"submits source"| node_frames_api
+node_frames_api -->|"queues work"| node_jobs
+node_jobs -->|"claims work"| node_worker_runtime
+node_worker_runtime -->|"runs cutout"| node_cutout
+node_cutout -->|"uploads outputs"| node_storage
+node_frames_api -->|"uses profile"| node_creators
+node_user -->|"browses frames"| node_frames_api
+node_user -->|"uploads camera"| node_uploads
+node_uploads -->|"signs upload"| node_storage
+node_storage -->|"reads and writes"| node_object_store
+node_user -->|"requests composite"| node_composites
+node_composites -->|"dispatches work"| node_worker_runtime
+node_worker_runtime -->|"runs composite"| node_harmonize
+node_composites -->|"uses camera upload"| node_uploads
+node_user -->|"publishes video"| node_posts
+node_posts -->|"checks uploaded media"| node_uploads
+node_posts -->|"notifies users"| node_notifications
+node_user -->|"views feed"| node_feeds
+node_user -->|"searches frames"| node_search
+node_user -->|"follows profiles"| node_users
+node_users -->|"notifies follow"| node_notifications
+node_creator -->|"manages music"| node_songs
+node_user -->|"edits video"| node_editor
+node_editor -->|"uses timeline"| node_edl_time
+node_editor -->|"sets animation"| node_edl_keyframes
+node_editor -->|"updates preview"| node_preview
+node_preview -->|"calculates timing"| node_edl_time
+node_preview -->|"evaluates motion"| node_edl_keyframes
+node_render_server -->|"invokes render"| node_render
+node_render -->|"builds render graph"| node_edl_ffmpeg
+node_edl_ffmpeg -->|"uses timing"| node_edl_time
+node_edl_ffmpeg -->|"uses keyframes"| node_edl_keyframes
+node_posts -.->|"persists posts"| node_database
+node_frames_api -.->|"persists frames"| node_database
+
+click node_api_app "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/api/src/app.module.ts"
+click node_auth "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/api/src/auth/auth.module.ts"
+click node_uploads "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/api/src/uploads/uploads.module.ts"
+click node_storage "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/api/src/storage/storage.service.ts"
+click node_creators "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/api/src/creators/creators.module.ts"
+click node_frames_api "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/api/src/frames/frames.module.ts"
+click node_jobs "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/api/src/jobs/jobs.module.ts"
+click node_cutout "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/worker/movia_worker/cutout.py"
+click node_worker_runtime "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/worker/movia_worker/run.py"
+click node_composites "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/api/src/composites/composites.module.ts"
+click node_harmonize "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/worker/movia_worker/harmonize.py"
+click node_posts "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/api/src/posts/posts.module.ts"
+click node_feeds "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/api/src/feeds/feeds.module.ts"
+click node_users "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/api/src/users/users.module.ts"
+click node_search "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/api/src/search/search.module.ts"
+click node_notifications "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/api/src/notifications/notifications.module.ts"
+click node_songs "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/api/src/songs/songs.module.ts"
+click node_editor "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/editor/src/app.js"
+click node_preview "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/editor/src/preview.js"
+click node_edl_time "https://github.com/OutSpire-DEV/movia-server/blob/main/packages/edl/src/time.js"
+click node_edl_keyframes "https://github.com/OutSpire-DEV/movia-server/blob/main/packages/edl/src/kf.js"
+click node_edl_ffmpeg "https://github.com/OutSpire-DEV/movia-server/blob/main/packages/edl/src/ffmpeg.js"
+click node_render "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/render-worker/render.js"
+click node_render_server "https://github.com/OutSpire-DEV/movia-server/blob/main/apps/render-worker/server.js"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_api_app,node_auth,node_uploads,node_storage,node_database,node_user toneBlue
+class node_frames_api,node_jobs,node_composites,node_songs,node_object_store toneAmber
+class node_editor,node_preview,node_edl_time,node_edl_keyframes,node_edl_ffmpeg,node_render,node_render_server toneMint
+class node_creators,node_posts,node_feeds,node_users,node_search,node_notifications toneRose
+class node_cutout,node_worker_runtime,node_harmonize,node_creator,node_camera toneIndigo

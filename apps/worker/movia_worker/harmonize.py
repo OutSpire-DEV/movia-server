@@ -201,9 +201,23 @@ def loop_frames(stacked_path, fw, fh2, skip=0):
             return
 
 
+def draw_watermark(img, text="MOVIA"):
+    """오른쪽 아래 반투명 워터마크(무료 영상). Reels·Shorts에 다시 올려도 어디서 만들었는지 보이게(성장 고리).
+    워터마크 없는 저장은 프리미엄 혜택으로 남겨 둔다."""
+    h, w = img.shape[:2]
+    s = w / 720
+    font, scale, th = cv2.FONT_HERSHEY_DUPLEX, 0.95 * s, max(1, int(round(2 * s)))
+    (tw, _), _ = cv2.getTextSize(text, font, scale, th)
+    x, y = w - tw - int(28 * s), h - int(40 * s)
+    layer = img.copy()
+    cv2.putText(layer, text, (x + 2, y + 2), font, scale, (0, 0, 0), th + 2, cv2.LINE_AA)
+    cv2.putText(layer, text, (x, y), font, scale, (255, 255, 255), th, cv2.LINE_AA)
+    return cv2.addWeighted(layer, 0.75, img, 0.25, 0)
+
+
 def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare=None, opts=None, max_seconds=60,
         scene=True, layout=None, height_ratio=0.95, track=True, occlusion=True, audio=True, progress=None,
-        side="auto", frame_offset_ms=0, placement=None):
+        side="auto", frame_offset_ms=0, placement=None, watermark=None):
     """scene=True: 사용자 위치·카메라 움직임·앞뒤 순서를 분석해 '같이 있는 것처럼' 놓음(scene.py).
     scene=False: 예전처럼 고정 위치(x = 왼쪽 끝 비율, h_frac = 키 비율)."""
     o = {**DEFAULTS, **(opts or {})}
@@ -275,6 +289,8 @@ def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare
             progress(45 + min(50, int(50 * i / max(n, 1))))
         at = lambda s: {k: s[k][i] for k in s}
         out = composite(bg, fgc, ac, o, at(cs_all), at(fs_all))
+        if watermark:
+            out = draw_watermark(out, watermark)
         enc.write(out)
         if compare and i == n // 2:
             plain = np.clip(fgc * ac[..., None] + bg.astype(np.float32) * (1 - ac[..., None]), 0, 255).astype(np.uint8)

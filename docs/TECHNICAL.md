@@ -332,7 +332,10 @@ Why we composite on the server: a phone preview shows a quick overlay, but the p
 
 ### 3.3 Social layer
 
-Feeds (recommended, following, **hot** = `(likes×2 + comments×3 + views×0.1) / (hours+2)^1.5`), trending frames, likes, saves, comments, follows, notifications, reports, search. All lists use keyset cursors, so items are never skipped or repeated while new posts arrive.
+Feeds (recommended, following, and a **challenge leaderboard** ranked by hot score = `(likes×2 + comments×3 + views×0.1) / (hours+2)^1.5`), trending frames, likes, saves, comments, follows, notifications, reports, search.
+
+- **Creator's Pick**: the creator who made a frame can pick fan videos made with it (`POST /posts/:id/pick`). The fan is notified (`CREATOR_PICK`), and picks are listed on the frame (`GET /frames/:id/picks`). This answers the audience research finding that fans want the creator to respond to them.
+- **Share loop**: free composites carry a small "MOVIA" watermark in the corner, so videos re-shared to Reels or Shorts point back to MOVIA. Watermark-free HD is planned as a premium benefit. All lists use keyset cursors, so items are never skipped or repeated while new posts arrive.
 
 ---
 

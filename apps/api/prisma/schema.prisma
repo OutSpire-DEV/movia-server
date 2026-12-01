@@ -55,6 +55,8 @@ enum NotificationType {
   FRAME_READY
   /// 서버 합성이 끝남(게시 화면으로)
   COMPOSITE_DONE
+  /// 크리에이터가 내 영상을 골라 줌(Creator's Pick)
+  CREATOR_PICK
 }
 
 enum ReportTarget {
@@ -220,6 +222,8 @@ model Post {
   version      Int        @default(1)
   createdAt    DateTime   @default(now())
   deletedAt    DateTime?
+  /// 이 프레임의 크리에이터가 골라 준 시각(Creator's Pick). null이면 안 고름
+  pickedAt     DateTime?
   likes        Like[]
   comments     Comment[]
   saves        Save[]
@@ -227,6 +231,7 @@ model Post {
   @@index([visibility, createdAt])
   @@index([userId, createdAt])
   @@index([frameId])
+  @@index([frameId, pickedAt])
 }
 
 model Like {

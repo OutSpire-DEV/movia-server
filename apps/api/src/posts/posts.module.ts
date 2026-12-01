@@ -121,6 +121,31 @@ export class PostsService {
     return this.counts(id, true, undefined);
   }
 
+  /** Creator's Pick: 프레임을 만든 크리에이터가 팬의 공개 영상을 골라 줌(on) 또는 취소. 팬에게 알림 */
+  async pick(userId: string, id: string, on: boolean) {
+    const p = await this.prisma.post.findUnique({ where: { id }, include: { frame: { include: { creator: { select: { userId: true } } } } } });
+    if (!p || p.deletedAt) throw new NotFoundException('영상을 찾을 수 없습니다');
+    if (p.frame.creator.userId !== userId) throw new ForbiddenException('이 프레임의 크리에이터만 고를 수 있습니다');
+    if (on && p.visibility !== 'PUBLIC') throw new BadRequestException('공개 영상만 고를 수 있습니다');
+    // 동시에 여러 번 눌러도 알림은 실제로 바뀐 한 번만
+    const r = await this.prisma.post.updateMany({ where: { id, deletedAt: null, pickedAt: on ? null : { not: null } }, data: { pickedAt: on ? new Date() : null } });
+    if (on && r.count) await this.noti.notify(p.userId, userId, 'CREATOR_PICK', { postId: id, frameId: p.frameId });
+    return this.get(id, userId);
+  }
+
+  /** 프레임의 Creator's Pick 목록(공개 영상, 최근 고른 순) */
+  async picks(frameId: string, meId: string | undefined, q: CursorQuery) {
+    const { limit, ...args } = cursorArgs(q);
+    const rows = await this.prisma.post.findMany({
+      where: { frameId, deletedAt: null, visibility: 'PUBLIC', pickedAt: { not: null } },
+      orderBy: [{ pickedAt: 'desc' }, { id: 'desc' }],
+      include: postInclude(meId),
+      ...args,
+    });
+    const r = page(rows, limit);
+    return { ...r, data: r.data.map(toPost) };
+  }
+
   async unlike(userId: string, id: string) {
     await this.prisma.$transaction(async (tx) => {
       const r = await tx.like.deleteMany({ where: { userId, postId: id } });
@@ -248,6 +273,27 @@ export class PostsController {
   @ApiOperation({ summary: '좋아요' })
   like(@CurrentUser() u: AuthUser, @Param('id') id: string) {
     return this.svc.like(u.id, id);
+  }
+
+  @Post('posts/:id/pick')
+  @HttpCode(200)
+  @Throttle(perMin(60))
+  @ApiOperation({ summary: "Creator's Pick: 내 프레임으로 찍은 팬 영상 골라 주기", description: '이 프레임의 크리에이터만. 공개 영상만. 팬에게 CREATOR_PICK 알림' })
+  pick(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.svc.pick(u.id, id, true);
+  }
+
+  @Delete('posts/:id/pick')
+  @ApiOperation({ summary: "Creator's Pick 취소" })
+  unpick(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.svc.pick(u.id, id, false);
+  }
+
+  @Public()
+  @Get('frames/:id/picks')
+  @ApiOperation({ summary: "프레임의 Creator's Pick 목록", description: '크리에이터가 고른 공개 팬 영상, 최근 고른 순(커서)' })
+  picks(@Param('id') id: string, @Query() q: CursorQuery, @CurrentUser() u?: AuthUser) {
+    return this.svc.picks(id, u?.id, q);
   }
 
   @Delete('posts/:id/like')

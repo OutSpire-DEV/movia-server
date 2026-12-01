@@ -1,8 +1,9 @@
 """Render Workflows 진입점(https://render.com/docs/workflows).
 
-작업 두 개:
+작업 세 개:
 - make_frame(job_id):     크리에이터 춤 원본 → 배경 제거 → 프레임(alpha_stacked.mp4)   [plan 4c-8g, 최대 3시간]
 - composite_post(job_id): 팬 카메라 원본 + 프레임 → 자연스러운 합성 영상(게시용)      [plan 4c-8g, 최대 1시간]
+- render_edit(job_id):    편집 프로젝트(EDL) → mp4(Node render.js + ffmpeg)           [plan 2c-4g, 최대 1시간]
 
 API가 작업을 만들면 POST https://api.render.com/v1/task-runs {task: "<workflow>/<작업>", input: [job_id]}로 run을 띄우고,
 run은 /internal/.../{job_id}/claim으로 그 작업만 가져가 처리한 뒤 complete/fail을 알린다.
@@ -46,6 +47,15 @@ def composite_post(ctx: TaskContext, job_id: str) -> dict:
         return {"skipped": True, "jobId": job_id}
     r = run_one("composite", job, METHOD)
     # 결과 보고는 API에 남겼으므로 run 반환값은 작게(4MB 제한)
+    return {"jobId": job_id, "ok": r["ok"], **({"error": r["error"]} if not r["ok"] else {})}
+
+
+@app.task(plan="2c-4g", timeout_seconds=3600)
+def render_edit(ctx: TaskContext, job_id: str) -> dict:
+    job = api(f"/internal/renders/{job_id}/claim")
+    if not job:
+        return {"skipped": True, "jobId": job_id}
+    r = run_one("render", job, METHOD)
     return {"jobId": job_id, "ok": r["ok"], **({"error": r["error"]} if not r["ok"] else {})}
 
 

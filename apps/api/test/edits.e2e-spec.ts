@@ -71,4 +71,17 @@ describe('edits & renders', () => {
     const f = await ctx.http.post(api(`/internal/renders/${ids[0]}/fail`)).set(W).send({ reason: 'ffmpeg 실패' }).expect(200);
     expect(f.body.data.status).toBe('QUEUED');
   });
+
+  it('Render Workflows: 작업 id로 claim — 같은 작업을 두 run이 동시에 가져가도 하나만', async () => {
+    const c = await ctx.http.post(api('/edits')).set(bearer(me.token)).send({ edl: edl(me.id) }).expect(201);
+    const r = await ctx.http.post(api(`/edits/${c.body.data.id}/renders`)).set(bearer(me.token)).expect(202);
+    const id = r.body.data.id;
+    await ctx.http.post(api(`/internal/renders/${id}/claim`)).expect(401);
+    const got = await Promise.all([1, 2].map(() => ctx.http.post(api(`/internal/renders/${id}/claim`)).set(W).expect(200)));
+    const won = got.filter((g) => g.body.data);
+    expect(won).toHaveLength(1);
+    expect(won[0].body.data.renderId).toBe(id);
+    expect(won[0].body.data.upload.outputKey).toBe(`post-video/${me.id}/render-${id}.mp4`);
+    expect(Object.keys(won[0].body.data.assetUrls)).toEqual([`edit-asset/${me.id}/clip.mp4`]);
+  });
 });

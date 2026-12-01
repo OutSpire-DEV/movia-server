@@ -1,0 +1,104 @@
+flowchart TD
+
+subgraph group_app["App and account"]
+  node_app_entry["App entry<br/>[App.tsx]"]
+  node_login["Sign-in<br/>[Login.tsx]"]
+  node_account["My page<br/>[MyPage.tsx]"]
+  node_settings["Account settings<br/>[Settings.tsx]"]
+end
+
+subgraph group_community["Community and discovery"]
+  node_server_app["Server app<br/>[ServerApp.tsx]"]
+  node_browse["Browse<br/>[Browse.tsx]"]
+  node_details["Challenge details<br/>[Details.tsx]"]
+  node_studio["Creator studio<br/>[Studio.tsx]"]
+  node_edits["Edit frames<br/>[Edits.tsx]"]
+  node_library["Video library<br/>[LibraryPage.tsx]"]
+  node_personal_videos["Personal videos<br/>[PersonalVideos.tsx]"]
+end
+
+subgraph group_capture["Video capture"]
+  node_capture_flow["Capture flow<br/>[useCaptureFlow.ts]"]
+  node_capture_ui["Capture screens"]
+  node_camera["Camera and recording<br/>[useCameraStream.ts]"]
+  node_reference_media["Reference media"]
+  node_video_export["Video export<br/>[exportVideo.ts]"]
+  node_draft_store[("Local drafts<br/>[drafts.ts]")]
+end
+
+subgraph group_platform["Data and platform"]
+  node_api_client["API client<br/>[endpoints.ts]"]
+  node_http["HTTP transport<br/>[http.ts]"]
+  node_catalog_state["Catalog state"]
+  node_catalog_queries["Catalog queries"]
+  node_session[("Session storage<br/>[session.ts]")]
+  node_pwa["PWA support<br/>[PwaProvider.tsx]"]
+end
+
+node_viewer(("Viewer"))
+node_backend{{"Movia API"}}
+
+node_viewer -->|"opens"| node_app_entry
+node_app_entry -->|"reads session"| node_session
+node_app_entry -->|"shows signed out"| node_login
+node_app_entry -->|"shows signed in"| node_server_app
+node_login -->|"sets session"| node_session
+node_app_entry -->|"provides"| node_pwa
+node_account -->|"renders"| node_personal_videos
+node_account -->|"renders"| node_settings
+node_server_app -.-> node_browse
+node_server_app -.-> node_details
+node_server_app -.-> node_studio
+node_server_app -.-> node_edits
+node_viewer -.->|"browses"| node_browse
+node_details -.->|"starts capture"| node_capture_flow
+node_library -.->|"shows videos"| node_viewer
+node_personal_videos -->|"loads submissions"| node_catalog_queries
+node_personal_videos -->|"loads drafts"| node_draft_store
+node_capture_flow -->|"uses camera"| node_camera
+node_capture_flow -->|"loads reference"| node_reference_media
+node_capture_flow -.->|"exports video"| node_video_export
+node_capture_flow -.->|"saves draft"| node_draft_store
+node_capture_flow -.->|"provides capture state"| node_capture_ui
+node_capture_flow -->|"invalidates submissions"| node_catalog_queries
+node_catalog_queries -->|"reads resources"| node_catalog_state
+node_catalog_state -->|"creates resources"| node_api_client
+node_api_client -->|"uses transport"| node_http
+node_http -.->|"sends requests"| node_backend
+node_login -.->|"authenticates"| node_backend
+
+click node_app_entry "https://github.com/OutSpire-DEV/movia-web/blob/main/src/App.tsx"
+click node_login "https://github.com/OutSpire-DEV/movia-web/blob/main/src/pages/Login.tsx"
+click node_account "https://github.com/OutSpire-DEV/movia-web/blob/main/src/pages/MyPage.tsx"
+click node_settings "https://github.com/OutSpire-DEV/movia-web/blob/main/src/components/my/Settings.tsx"
+click node_server_app "https://github.com/OutSpire-DEV/movia-web/blob/main/src/pages/server/ServerApp.tsx"
+click node_browse "https://github.com/OutSpire-DEV/movia-web/blob/main/src/pages/server/Browse.tsx"
+click node_details "https://github.com/OutSpire-DEV/movia-web/blob/main/src/pages/server/Details.tsx"
+click node_studio "https://github.com/OutSpire-DEV/movia-web/blob/main/src/pages/server/Studio.tsx"
+click node_edits "https://github.com/OutSpire-DEV/movia-web/blob/main/src/pages/server/Edits.tsx"
+click node_library "https://github.com/OutSpire-DEV/movia-web/blob/main/src/pages/LibraryPage.tsx"
+click node_personal_videos "https://github.com/OutSpire-DEV/movia-web/blob/main/src/components/my/PersonalVideos.tsx"
+click node_capture_flow "https://github.com/OutSpire-DEV/movia-web/blob/main/src/features/capture/hooks/useCaptureFlow.ts"
+click node_capture_ui "https://github.com/OutSpire-DEV/movia-web/tree/main/src/features/capture/ui"
+click node_camera "https://github.com/OutSpire-DEV/movia-web/blob/main/src/features/capture/hooks/useCameraStream.ts"
+click node_reference_media "https://github.com/OutSpire-DEV/movia-web/blob/main/src/features/capture/hooks/useReferenceMedia.ts"
+click node_video_export "https://github.com/OutSpire-DEV/movia-web/blob/main/src/features/capture/media/exportVideo.ts"
+click node_draft_store "https://github.com/OutSpire-DEV/movia-web/blob/main/src/storage/drafts.ts"
+click node_api_client "https://github.com/OutSpire-DEV/movia-web/blob/main/src/services/apiClient/endpoints.ts"
+click node_http "https://github.com/OutSpire-DEV/movia-web/blob/main/src/services/http.ts"
+click node_catalog_state "https://github.com/OutSpire-DEV/movia-web/blob/main/src/state/CatalogProvider.tsx"
+click node_catalog_queries "https://github.com/OutSpire-DEV/movia-web/blob/main/src/hooks/useCatalogQueries.ts"
+click node_session "https://github.com/OutSpire-DEV/movia-web/blob/main/src/services/session.ts"
+click node_pwa "https://github.com/OutSpire-DEV/movia-web/blob/main/src/state/PwaProvider.tsx"
+
+classDef toneNeutral fill:#f8fafc,stroke:#334155,stroke-width:1.5px,color:#0f172a
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class node_app_entry,node_login,node_account,node_settings,node_viewer toneBlue
+class node_server_app,node_browse,node_details,node_studio,node_edits,node_library,node_personal_videos toneAmber
+class node_capture_flow,node_capture_ui,node_camera,node_reference_media,node_video_export,node_draft_store,node_backend toneMint
+class node_api_client,node_http,node_catalog_state,node_catalog_queries,node_session,node_pwa toneRose

@@ -1,5 +1,7 @@
 # Outspire · MOVIA
 
+> **English technical documentation (for judges):** [docs/TECHNICAL.md](docs/TECHNICAL.md) — stack, architecture diagrams (GitDiagram), scalability, operations. Ops runbook: [docs/devops.md](docs/devops.md).
+
 크리에이터가 춤추는 영상에서 **크리에이터만 오려 낸 '프레임'**을 만들고, 사용자가 프레임을 고르면 **내 카메라 화면(나 + 내 배경) 위에 크리에이터가 겹쳐 보여** 같이 춤추고 녹화해 올리는 서비스. 포토이즘 프레임의 영상 버전. 점수 없음, 좋아요·댓글·저장 중심.
 
 ```

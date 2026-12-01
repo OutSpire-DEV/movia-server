@@ -26,7 +26,7 @@ Contents: [1. Technologies](#1-technologies-used) · [2. Architecture](#2-core-s
 | Database | PostgreSQL 16 (Render Postgres) | Transactions, `CHECK` constraints, and `FOR UPDATE SKIP LOCKED` job queues — no separate queue service needed |
 | Object storage | Cloudflare R2 (S3 API), presigned PUT/GET, multipart uploads | Video bytes go straight from the browser to storage and never pass through the API; no egress fees |
 | Video processing | Python 3, ffmpeg, onnxruntime (U²-Net human segmentation + MODNet matting), OpenCV, MediaPipe | CPU-only person cut-out and compositing, so we don't depend on GPUs |
-| Job runtime | **Render Workflows** (`make_frame`, `composite_post`, 4 CPU / 8 GB per run) | Each video job gets its own short-lived machine, started on demand and billed per second |
+| Job runtime | **Render Workflows** — tasks `make_frame` and `composite_post` (4 CPU / 8 GB per run), `render_edit` (2 CPU / 4 GB) | Each video job gets its own short-lived machine, started on demand and billed per second |
 | Editor core | `packages/edl` (shared JS): edit-decision-list schema, timeline/keyframes, ffmpeg filter-graph builder | The browser preview and the server render read the same EDL, so they produce the same result |
 | CI/CD | GitHub Actions (3 jobs on the server, lint/type/unit/e2e/PWA on the web) → Render auto-deploy | Every push to `main` is tested, then deployed with a migration step and a health-check gate |
 | Testing | Jest (unit + e2e against real Postgres), Python `unittest`, Vitest, Playwright, k6 | Includes race-condition tests and load tests |
@@ -47,7 +47,7 @@ flowchart LR
     web["movia-web<br/>Static Site · PWA"]
     api["movia-api<br/>Web Service · NestJS"]
     db[("movia-db<br/>PostgreSQL 16")]
-    wf["Render Workflows<br/>make_frame · composite_post<br/>4 CPU / 8 GB per run"]
+    wf["Render Workflows<br/>make_frame · composite_post · render_edit<br/>one run per job"]
   end
 
   r2[("Cloudflare R2<br/>videos · frames · avatars")]
@@ -68,7 +68,7 @@ Design rules:
 
 - **Video bytes never go through the API.** The API only issues presigned URLs and records state, so a single small instance can serve many uploads at once.
 - **The API is stateless** (JWT, no server sessions). We can add instances without code changes.
-- **Heavy work runs on Render Workflows.** When a frame or composite job is created, the API starts a Workflows run for exactly that job. Each run claims its job through `/internal/.../claim` with a lease, so a crashed run is retried automatically. Without Workflows credentials, the same code runs as a long-lived worker (`python -m movia_worker.run`) — this is the fallback path.
+- **Heavy work runs on Render Workflows.** When a frame, composite or editor-render job is created, the API starts a Workflows run for exactly that job (`POST /v1/task-runs` with an idempotency key). Each run claims its job through `/internal/.../claim` with a lease, so a crashed run is retried automatically. Without Workflows credentials, the same code runs as a long-lived worker (`python -m movia_worker.run`) — this is the fallback path.
 
 ### 2.2 Code map — server (generated with GitDiagram)
 
@@ -355,7 +355,15 @@ Growth plan (from [`devops.md` §8](devops.md#8-scaling-plan)):
 | Launch | ~10k | 2+ instances, CPU autoscale | larger instance + connection pooling | Workflows fan-out; GPU matting for creator frames |
 | Growth | 100k+ | autoscale + CDN for media | read replica for feeds | cache composites by (frame, settings) |
 
-**Unit cost (estimate):** about 5 minutes of 4c-8g compute for a 60-second clip ≈ **$0.08 per composite** at $1/hour. Frames are processed once per creator video and reused by every fan.
+**Unit cost of video processing** (Render Workflows is billed per second; `4c-8g` = $1.00/hour):
+
+| Job | Who pays the cost | Compute (estimate) | Cost |
+|---|---|---|---|
+| Fan composite, 60 s clip | per fan video | ~5 min on 4c-8g (measured 64 s for a 6.2 s clip on 2 vCPU, so ~half that on 4 vCPU) | **≈ $0.09** |
+| Creator frame, 60 s clip | once per creator video, reused by every fan | ~45 min on 4c-8g (measured ~1.4 s per frame on 4 cores) | ≈ $0.75 one-time |
+| Editor render, 30 s project | per export | ~1 min on 2c-4g | ≈ $0.01 |
+
+Free-tier limits are enforced on the server (at most 2 composites or renders in progress per user), so heavy users cannot run up costs. Premium pricing is being validated with the waitlist survey (₹49 / ₹99 / ₹149 / ₹299 per month options). For example, a ₹99 (~$1.15) member making 5 composites a month costs about $0.45 in processing.
 
 ---
 
@@ -394,12 +402,13 @@ The whole product was built during Hack the Audience (Nov 5 – Dec 5, 2026). Th
 | Nov 19–23 | Creator cut-out worker (segmentation + matting + refinement), WebGL compositing demo, editor core (EDL) and render worker, first React prototype and CI |
 | Nov 23–26 | Server compositing ("as if they were in the same room"), Render Workflows integration, drag-to-place with perspective sizing, waitlist + pricing survey, DevOps docs and load tests |
 | Nov 27–30 | Web app connected end-to-end to the API (mock data removed), resumable camera submission, Cloudflare-aware rate limits, Render deploy |
+| Dec 1 | Render Workflows live in production (first frame processed end-to-end: upload → R2 → `make_frame` run → READY); editor renders moved onto Workflows (`render_edit`); technical documentation and English README |
 
 ---
 
 ## 8. Known limits and next steps
 
-- Editor projects: server render jobs (`/edits/:id/renders`) run on `apps/render-worker`, which does not have a Render Workflows task yet. Next step: add a `render_edit` task, the same way `composite_post` works.
+- Camera videos recorded as WebM (Android Chrome) are posted as-is in SOLO mode; OVERLAY posts are always re-encoded to MP4 by the composite job. Next step: transcode SOLO posts to MP4 as well, for the widest playback support.
 - Cut-out runs on CPU (about 1–2 s per frame for the high-quality path). Creator frames are processed once and reused, so this cost does not grow with the number of fans. A GPU path (BiRefNet / ViTMatte) is already written for when we scale.
 - No admin moderation screen yet (reports are stored). Payments and premium are planned (`premium.comingSoon` in `GET /me`).
 - Retention policy for raw camera uploads needs to be finalized before a public launch.

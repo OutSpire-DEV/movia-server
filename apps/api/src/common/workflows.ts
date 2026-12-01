@@ -12,7 +12,7 @@ export function workflowsEnabled() {
   return !!(process.env.RENDER_API_KEY && process.env.RENDER_WORKFLOW);
 }
 
-export async function startWorkflowTask(task: 'make_frame' | 'composite_post', jobId: string, fetcher: typeof fetch = fetch) {
+export async function startWorkflowTask(task: 'make_frame' | 'composite_post' | 'render_edit', jobId: string, fetcher: typeof fetch = fetch) {
   if (!workflowsEnabled()) return null;
   const slug = `${process.env.RENDER_WORKFLOW}/${task}`;
   try {

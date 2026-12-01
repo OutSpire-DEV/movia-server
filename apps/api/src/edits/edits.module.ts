@@ -4,6 +4,7 @@ import { SkipThrottle } from '@nestjs/throttler';
 import { IsInt, IsObject, IsOptional, IsString, Length, Max, Min } from 'class-validator';
 import { AuthUser, CurrentUser, Public } from '../common/decorators';
 import { PrismaService } from '../common/prisma.service';
+import { startWorkflowTask } from '../common/workflows';
 import { StorageService } from '../storage/storage.service';
 import { leaseSeconds, MAX_ATTEMPTS, shouldRetry, WorkerTokenGuard } from '../jobs/jobs.module';
 
@@ -108,7 +109,10 @@ export class EditsService {
     // 한 사람이 동시에 돌릴 수 있는 렌더는 2개까지(서버 비용 보호)
     const active = await this.prisma.renderJob.count({ where: { userId: user.id, status: { in: ['QUEUED', 'RUNNING'] } } });
     if (active >= 2) throw new ConflictException({ code: 'RENDER_BUSY', message: '진행 중인 렌더가 끝난 뒤 다시 요청하세요' });
-    return this.prisma.renderJob.create({ data: { editId: e.id, userId: user.id, edl: e.edl as any }, select: { id: true, status: true, createdAt: true } });
+    const j = await this.prisma.renderJob.create({ data: { editId: e.id, userId: user.id, edl: e.edl as any }, select: { id: true, status: true, createdAt: true } });
+    // Render Workflows가 설정돼 있으면 바로 렌더 실행(아니면 렌더 워커가 claim)
+    void startWorkflowTask('render_edit', j.id);
+    return j;
   }
   async renderStatus(user: AuthUser, id: string) {
     const j = await this.prisma.renderJob.findUnique({ where: { id }, select: { id: true, userId: true, editId: true, status: true, progress: true, outputKey: true, lastError: true, createdAt: true, finishedAt: true } });
@@ -120,17 +124,23 @@ export class EditsService {
   }
 
   // ── 렌더 워커용 ──
-  async claim() {
+  async claim(id?: string) {
     const lease = leaseSeconds();
     await this.prisma.$executeRaw`
       UPDATE "RenderJob" SET status = 'FAILED', "finishedAt" = now(), "lastError" = COALESCE("lastError", '') || ' [lease expired]'
       WHERE status = 'RUNNING' AND "leaseUntil" < now() AND attempts >= ${MAX_ATTEMPTS}`;
-    const rows = await this.prisma.$queryRaw<{ id: string; userId: string; edl: unknown }[]>`
-      UPDATE "RenderJob" SET status = 'RUNNING', "startedAt" = now(), attempts = attempts + 1, progress = 0,
-        "leaseUntil" = now() + make_interval(secs => ${lease})
-      WHERE id = (SELECT id FROM "RenderJob" WHERE status = 'QUEUED' OR (status = 'RUNNING' AND "leaseUntil" < now() AND attempts < ${MAX_ATTEMPTS})
-                  ORDER BY "createdAt" LIMIT 1 FOR UPDATE SKIP LOCKED)
-      RETURNING id, "userId", edl`;
+    const rows = id
+      ? await this.prisma.$queryRaw<{ id: string; userId: string; edl: unknown }[]>`
+        UPDATE "RenderJob" SET status = 'RUNNING', "startedAt" = now(), attempts = attempts + 1, progress = 0,
+          "leaseUntil" = now() + make_interval(secs => ${lease})
+        WHERE id = ${id} AND (status = 'QUEUED' OR (status = 'RUNNING' AND "leaseUntil" < now() AND attempts < ${MAX_ATTEMPTS}))
+        RETURNING id, "userId", edl`
+      : await this.prisma.$queryRaw<{ id: string; userId: string; edl: unknown }[]>`
+        UPDATE "RenderJob" SET status = 'RUNNING', "startedAt" = now(), attempts = attempts + 1, progress = 0,
+          "leaseUntil" = now() + make_interval(secs => ${lease})
+        WHERE id = (SELECT id FROM "RenderJob" WHERE status = 'QUEUED' OR (status = 'RUNNING' AND "leaseUntil" < now() AND attempts < ${MAX_ATTEMPTS})
+                    ORDER BY "createdAt" LIMIT 1 FOR UPDATE SKIP LOCKED)
+        RETURNING id, "userId", edl`;
     if (!rows.length) return null;
     const j = rows[0];
     // 결과도 업로드 키 규칙대로 post-video/{userId}/... → 끝나면 업로드 완료로 기록해 POST /posts의 videoKey로 바로 씀
@@ -172,6 +182,7 @@ export class EditsService {
     if (!j || j.status !== 'RUNNING') throw new ConflictException({ code: 'JOB_STATE', message: 'RUNNING 상태가 아닙니다' });
     const retry = shouldRetry(j.attempts);
     await this.prisma.renderJob.updateMany({ where: { id, status: 'RUNNING' }, data: { status: retry ? 'QUEUED' : 'FAILED', lastError: dto.reason, leaseUntil: null, finishedAt: retry ? null : new Date() } });
+    if (retry) void startWorkflowTask('render_edit', id);
     return { renderId: id, status: retry ? 'QUEUED' : 'FAILED', attempts: j.attempts };
   }
 }
@@ -215,6 +226,9 @@ export class RenderWorkerController {
 
   @Post('claim') @HttpCode(200) @ApiOperation({ summary: '(렌더 워커) 렌더 작업 하나 가져오기' })
   claim() { return this.svc.claim(); }
+
+  @Post(':id/claim') @HttpCode(200) @ApiOperation({ summary: '(Render Workflows) 이 렌더 작업 가져오기', description: '이미 처리 중이거나 끝났으면 data = null' })
+  claimOne(@Param('id') id: string) { return this.svc.claim(id); }
 
   @Post(':id/progress') @HttpCode(200) @ApiOperation({ summary: '(렌더 워커) 진행률 + 임대 연장' })
   progress(@Param('id') id: string, @Body() dto: RenderProgressDto) { return this.svc.progress(id, dto.progress); }

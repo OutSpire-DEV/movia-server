@@ -148,12 +148,21 @@ def handle_composite(job):
         shutil.rmtree(work, ignore_errors=True)
 
 
+PATHS = {"frame": "/internal/jobs", "composite": "/internal/composites", "render": "/internal/renders"}
+
+
 def run_one(kind, job, method):
-    """작업 하나 처리. 실패하면 API에 fail(3번까지 다시 대기열)을 알리고 예외는 삼킴."""
-    jid = job["jobId"]
-    path = "/internal/jobs" if kind == "frame" else "/internal/composites"
+    """작업 하나 처리(kind: frame·composite·render). 실패하면 API에 fail(3번까지 다시 대기열)을 알리고 예외는 삼킴."""
+    jid = job.get("jobId") or job.get("renderId")
+    path = PATHS[kind]
     try:
-        r = handle(job, method) if kind == "frame" else handle_composite(job)
+        if kind == "frame":
+            r = handle(job, method)
+        elif kind == "composite":
+            r = handle_composite(job)
+        else:
+            from .render_edit import handle_render
+            r = handle_render(job)
         print("완료:", kind, jid)
         return {"ok": True, "result": r}
     except Exception as e:
@@ -173,6 +182,8 @@ def loop():
         try:
             job, kind = api("/internal/composites/claim"), "composite"  # 사용자가 기다리는 합성 먼저
             if not job:
+                job, kind = api("/internal/renders/claim"), "render"  # 편집 렌더는 짧음
+            if not job:
                 job, kind = api("/internal/jobs/claim"), "frame"
         except Exception as e:  # API가 잠깐 안 될 때
             print("claim 실패:", e)
@@ -181,7 +192,7 @@ def loop():
         if not job:
             time.sleep(wait)
             continue
-        print("작업:", kind, job["jobId"])
+        print("작업:", kind, job.get("jobId") or job.get("renderId"))
         run_one(kind, job, method)
 
 

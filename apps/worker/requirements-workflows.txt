@@ -2,3 +2,5 @@
 render>=1.7.0
 mediapipe>=0.10.14
 static-ffmpeg>=2.7
+# 편집 렌더(render_edit)가 apps/render-worker/render.js를 돌릴 Node(런타임에 node가 없을 때)
+nodejs-wheel-binaries>=22

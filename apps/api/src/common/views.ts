@@ -30,6 +30,8 @@ export function toPost(p: any) {
     frame: p.frame
       ? { id: p.frame.id, title: p.frame.title, creator: p.frame.creator && { ...p.frame.creator, avatarUrl: mediaUrl(p.frame.creator.avatarUrl) } }
       : undefined,
+    /** Creator's Pick: 이 프레임의 크리에이터가 골라 준 시각(없으면 null) */
+    pickedAt: p.pickedAt ?? null,
     likedByMe: Array.isArray(p.likes) ? p.likes.length > 0 : false,
     savedByMe: Array.isArray(p.saves) ? p.saves.length > 0 : false,
   };

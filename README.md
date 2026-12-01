@@ -90,7 +90,7 @@ const { data } = await r.json(); // data.accessToken 저장
 - 없으면 상시 워커 `python -m movia_worker.run`이 `/internal/composites/claim`·`/internal/jobs/claim`으로 가져감
 
 Workflows 만들기(대시보드): New → Workflow → 이 저장소 → Language Python 3 → Region은 API와 같게 →
-Build `pip install -r apps/worker/requirements.txt -r apps/worker/requirements-workflows.txt && MOVIA_MODELS=./.movia_models python apps/worker/prefetch_models.py` →
+Build `bash apps/worker/build_workflows.sh`(mediapipe가 덮어쓴 GUI용 OpenCV를 headless로 되돌림 — 안 하면 libGL 오류로 작업 등록이 비어 있음) →
 Start `python apps/worker/workflows_main.py` → 환경변수 `API_URL`(API 주소), `WORKER_TOKEN`(API와 같은 값), `MOVIA_MODELS=./.movia_models` →
 API 서비스에 `RENDER_WORKFLOW`(워크플로 이름) · `RENDER_API_KEY`(Account Settings → API Keys) 추가.
 

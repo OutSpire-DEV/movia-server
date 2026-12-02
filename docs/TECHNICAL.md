@@ -312,16 +312,16 @@ sequenceDiagram
   participant W as Workflows run (composite_post)
 
   P->>A: GET /frames/:id  (stacked-alpha URL, layout)
-  Note over P: Live preview: WebGL unpacks the alpha<br/>and overlays the creator on the camera
+  Note over P: Live preview: the alpha is unpacked in the browser<br/>and the creator appears in a frame box over the camera<br/>(drag to move, corner handle to resize; portrait or landscape)
   P->>P: Record with MediaRecorder → IndexedDB draft
   P->>A: POST /uploads/presign {CAMERA_RAW}
   P->>S: PUT original video (multipart if > 100 MB)
   P->>A: POST /uploads/:id/complete
-  P->>A: POST /composites {frameId, camKey, placement?}
+  P->>A: POST /composites {frameId, camKey, placement: frame box}
   A-->>W: start run (idempotent per job)
   W->>A: claim job (lease 15 min)
   W->>S: GET camera video + frame
-  Note over W: find user's feet & height · track camera motion<br/>place creator on same floor line · occlusion<br/>color / blur / noise match · shadow · keep camera audio
+  Note over W: find user's feet & height · track camera motion<br/>place creator in the frame box / on the same floor line · occlusion<br/>relight to the scene (light colour, brightness, saturation)<br/>blur / noise match · shadow · keep camera audio
   W->>S: PUT composite.mp4
   W->>A: complete → status DONE
   P->>A: GET /composites/:id (poll progress 0–100)
@@ -330,10 +330,21 @@ sequenceDiagram
 
 Why we composite on the server: a phone preview shows a quick overlay, but the posted video needs things a browser cannot do reliably in real time on low-end Android phones — camera-motion tracking, depth ordering (the fan can stand in front of the creator), and color/light matching. Users get a fast preview, and the final video is high quality.
 
+What makes the result look like one scene:
+
+| Step | How |
+|---|---|
+| **Frame box** | On the capture screen the creator sits in a 9:16 box the fan can drag and resize. The box is sent with the composite request; the worker converts it to the creator's real feet position and body height (measured over the whole clip), so the result matches the preview. Without a box, the worker finds the fan's feet and height and places the creator beside them on the same floor line. |
+| **Portrait or landscape** | Phones and tablets follow how they are held: the camera, preview and output switch between 720×1280 and 1280×720 (rotation metadata respected). Landscape keeps the free space beside the fan instead of cropping it away. |
+| **Light matching** | The creator is relit to the fan's scene while keeping clothing colours: brightness and contrast follow the fan's own body (lit by the same light); the light colour is read from the most neutral quarter of pixels (walls, floors) and the creator's light colour is moved to it; saturation follows the scene (0.8–1.2×). The creator side is re-measured every frame, so stage lighting in the source clip is handled too. |
+| **Camera motion** | Each frame is compared directly with a reference frame (not chained frame to frame), so small tracking errors cannot accumulate; the reference is renewed only when the background changes too much. A static camera stays put; real pans and hand shake are followed. |
+| **Depth & finish** | The fan occludes the creator when closer to the camera; blur, grain, light wrap and a contact shadow match the camera footage. |
+
 ### 3.3 Social layer
 
 Feeds (recommended, following, and a **challenge leaderboard** ranked by hot score = `(likes×2 + comments×3 + views×0.1) / (hours+2)^1.5`), trending frames, likes, saves, comments, follows, notifications, reports, search.
 
+- **Creators manage their frames**: publish, and unpublish (`POST /frames/:id/unpublish`) to take a frame out of Explore without deleting fans' posts.
 - **Creator's Pick**: the creator who made a frame can pick fan videos made with it (`POST /posts/:id/pick`). The fan is notified (`CREATOR_PICK`), and picks are listed on the frame (`GET /frames/:id/picks`). This answers the audience research finding that fans want the creator to respond to them.
 - **Share loop**: free composites carry a small "MOVIA" watermark in the corner, so videos re-shared to Reels or Shorts point back to MOVIA. Watermark-free HD is planned as a premium benefit. All lists use keyset cursors, so items are never skipped or repeated while new posts arrive.
 
@@ -406,6 +417,7 @@ The whole product was built during Hack the Audience (Nov 5 – Dec 5, 2026). Th
 | Nov 23–26 | Server compositing ("as if they were in the same room"), Render Workflows integration, drag-to-place with perspective sizing, waitlist + pricing survey, DevOps docs and load tests |
 | Nov 27–30 | Web app connected end-to-end to the API (mock data removed), resumable camera submission, Cloudflare-aware rate limits, Render deploy |
 | Dec 1 | Render Workflows live in production (first frame processed end-to-end: upload → R2 → `make_frame` run → READY); editor renders moved onto Workflows (`render_edit`); technical documentation and English README |
+| Dec 2 | First production composites reviewed frame by frame and fixed: placement fallback, full-body detection, drift-free camera tracking; scene light matching; landscape output; frame box on the capture screen (drag/resize) sent to the server; Creator's Pick, challenge leaderboard, premium pricing card; frame unpublish |
 
 ---
 
@@ -415,3 +427,5 @@ The whole product was built during Hack the Audience (Nov 5 – Dec 5, 2026). Th
 - Cut-out runs on CPU (about 1–2 s per frame for the high-quality path). Creator frames are processed once and reused, so this cost does not grow with the number of fans. A GPU path (BiRefNet / ViTMatte) is already written for when we scale.
 - No admin moderation screen yet (reports are stored). Payments and premium are planned (`premium.comingSoon` in `GET /me`).
 - Retention policy for raw camera uploads needs to be finalized before a public launch.
+- If the fan's feet are hidden behind a foreground object (tall grass, a table), the floor line can be misread; the frame box placement avoids this, and automatic placement could fall back to it.
+- Creator source videos work best on a plain background: props that look like part of the body (same colours, touching the dancer) can be cut out with the dancer.

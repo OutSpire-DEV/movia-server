@@ -4,6 +4,11 @@
 
 Built for **Hack the Audience 2026**, for creator partner **Tushar Shetty**.
 
+<p align="center">
+  <img src="docs/media/hero.gif" width="640" alt="The same creator composited into four fans' videos: a sunlit studio, a city rooftop, a hazy old hall and a roadside on a cloudy day. Each time the creator stands on the fan's floor and takes on the scene's light.">
+  <br><sub>One creator frame, four fans' own videos — the server places the creator on the fan's floor and relights them to each scene. Real production output. Stand-in dancers: Mixkit stock footage (free license).</sub>
+</p>
+
 | | |
 |---|---|
 | **Live app (PWA)** | https://movia-web.onrender.com — open on a phone, tap *Continue as guest* |

@@ -31,7 +31,7 @@ export class CompositePlacement {
 export class CreateCompositeDto {
   @ApiProperty({ description: '공개된 프레임 id' }) @IsString() frameId!: string;
   @ApiProperty({ description: '업로드 완료한 카메라 원본 key(kind=CAMERA_RAW)' }) @IsString() camKey!: string;
-  @ApiPropertyOptional({ default: 0.95, description: '크리에이터 키 / 내 키' }) @IsOptional() @IsNumber() @Min(0.6) @Max(1.4) heightRatio?: number;
+  @ApiPropertyOptional({ default: 1.05, description: '크리에이터 키 / 내 키(기본 1.05: 화면에서 크리에이터가 작아 보이지 않게)' }) @IsOptional() @IsNumber() @Min(0.6) @Max(1.4) heightRatio?: number;
   @ApiPropertyOptional({ enum: ['auto', 'left', 'right'], default: 'auto', description: '크리에이터를 내 어느 쪽에' }) @IsOptional() @IsIn(['auto', 'left', 'right']) side?: string;
   @ApiPropertyOptional({ default: true, description: '자동 배치·카메라 따라가기·앞뒤 순서(false면 프레임 기본 배치)' }) @IsOptional() @IsBoolean() scene?: boolean;
   @ApiPropertyOptional({ enum: LUTS, description: '전체 색감(선택)' }) @IsOptional() @IsIn(LUTS as unknown as string[]) look?: string;

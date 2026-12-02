@@ -76,31 +76,125 @@ def light_stats(L, wgt):
     chroma = np.hypot(mid[:, 1], mid[:, 2])
     neutral = mid[chroma <= np.percentile(chroma, 25)]
     return {"p": np.percentile(sel[:, 0], [5, 50, 95]).astype(np.float32),
+            "bw": np.percentile(sel[:, 0], [2, 97]).astype(np.float32),
             "cast": neutral[:, 1:].mean(0).astype(np.float32),
             "chroma": float(np.percentile(chroma, 75))}
 
 
+def _Y(L):
+    """CIE L*(0~100) → 선형 밝기 Y(0~1)."""
+    L = np.asarray(L, np.float32)
+    return np.where(L > 8, ((L + 16) / 116) ** 3, L / 903.3)
+
+
+def _Lstar(Y):
+    Y = np.maximum(np.asarray(Y, np.float32), 0)
+    return np.where(Y > 0.008856, 116 * np.cbrt(Y) - 16, Y * 903.3)
+
+
 def grade(bgr, src, scene, person, amt, cast_amt=1.0, max_cast=25.0):
-    """크리에이터를 팬 장면의 빛(날씨·조명·배경)에 맞춘다. 옷 고유 색은 남기고 '빛'만 바꾼다.
-    - 밝기·대비: 크리에이터 몸의 L 분포(5·50·95%)를 같은 빛을 받는 팬 몸의 분포로
+    """크리에이터를 팬 장면의 빛(날씨·조명·배경)에 맞춘다. 옷 고유 색·밝기 관계는 남기고 '빛'만 바꾼다.
+    - 노출: 선형 빛에서 곱하기 하나. 크리에이터의 흰색(밝은 옷·피부 하이라이트, 97%)을 장면의 밝은 면(95%)에 맞춤
+      (예전처럼 팬 옷의 중간 밝기에 맞추면 팬이 회색 옷이면 크리에이터 검은 바지가 회색으로 뜨고, 검은 옷이면 너무 어두워짐)
+    - 검은 수준: 장면의 가장 어두운 곳(2%) — 안개·렌즈 번짐으로 뜬 검은색을 크리에이터도 똑같이 받음(밝은 곳엔 거의 영향 없음)
     - 빛 색(화이트밸런스): 무채색에 가까운 픽셀의 평균 색 = 조명색. 크리에이터 쪽 조명색 → 장면 조명색으로 옮김
-      (파란 스크린 앞에서 찍은 크리에이터가 따뜻한 부엌에 들어가면 파란 기운이 빠지고 노란 빛을 받음)
-    - 채도: 팬 몸과의 비율을 약하게(0.8~1.2) — 흐린 날·어두운 방이면 덜 쨍하게"""
+    - 채도: 밝기가 바뀐 만큼 함께(어두워지면 덜 쨍하게) + 팬 몸과의 비율을 약하게(0.8~1.2)"""
     if amt <= 0:
         return bgr.astype(np.float32)
     L = lab(bgr)
-    s5, s50, s95 = (float(v) for v in src["p"])
-    t5, t50, t95 = (float(v) for v in person["p"])
-    k = float(np.clip((t95 - t5) / max(s95 - s5, 1e-3), 0.65, 1.5))
-    L[..., 0] = (L[..., 0] - s50) * k + t50
+    s_lo, s_hi = (float(v) for v in src.get("bw", (src["p"][0], src["p"][2])))
+    t_lo, _ = (float(v) for v in scene.get("bw", (scene["p"][0], scene["p"][2])))
+    t_hi = float(scene["p"][2])
+    y_white = float(_Y(np.clip(t_hi * 0.98, 35, 98)))
+    gain = float(np.clip(y_white / max(float(_Y(max(s_hi, 60))), 1e-4), 0.2, 1.3))
+    offset = max(float(_Y(t_lo)) - float(_Y(s_lo)) * gain, 0.0)
+    y = _Y(L[..., 0]) * gain
+    y = y + offset * (1 - np.clip(y / max(y_white, 1e-4), 0, 1))
+    L0 = L[..., 0].copy()
+    L[..., 0] = _Lstar(y)
+    ratio = np.clip(L[..., 0] / np.maximum(L0, 1.0), 0.55, 1.25)[..., None]
     shift = (np.asarray(scene["cast"], np.float32) - np.asarray(src["cast"], np.float32)) * cast_amt
     norm = float(np.linalg.norm(shift))
     if norm > max_cast:
         shift *= max_cast / norm
     neutral = np.asarray(src["cast"], np.float32) + shift
     sat = float(np.clip((person["chroma"] / max(src["chroma"], 1e-3)) ** 0.35, 0.8, 1.2))
-    L[..., 1:] = neutral + (L[..., 1:] + shift - neutral) * sat
+    L[..., 1:] = neutral + (L[..., 1:] + shift - neutral) * sat * ratio
     return bgr.astype(np.float32) * (1 - amt) + unlab(L) * amt
+
+
+def fan_shadow(bg, um, light_x=0.0):
+    """팬의 그림자 방향·길이·진하기를 잰다(발에서 바닥 방향으로 광선을 쏴서 가장 어두운 쪽).
+    돌려줌: {"dx","dy"(키 1당 그림자 끝 이동, 화면 px 비율), "dark"(0~1)} 또는 None(그림자가 뚜렷하지 않음)."""
+    m = um > 0.5
+    ys, xs = np.where(m)
+    if len(ys) < 500:
+        return None
+    fy, top = float(np.percentile(ys, 99.5)), float(np.percentile(ys, 0.5))
+    hgt = fy - top
+    if hgt < 60 or fy > bg.shape[0] - 4:
+        return None
+    fx = float(np.median(xs[ys > fy - hgt * 0.06]))
+    g = cv2.GaussianBlur(cv2.cvtColor(bg, cv2.COLOR_BGR2GRAY).astype(np.float32), (0, 0), 3)
+    dil = cv2.dilate(m.astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
+    hh, ww = g.shape
+    rs = np.linspace(0.1, 0.8, 15) * hgt
+    wr = np.linspace(1.0, 0.3, 15)  # 발에 가까운 쪽을 더 봄(그림자는 발에 붙어 있음)
+    angs = np.deg2rad(np.arange(0, 360, 10))
+    if abs(light_x) > 0.3:  # 빛이 한쪽에서 오면 그림자는 반대쪽으로만
+        angs = angs[np.cos(angs) * np.sign(light_x) <= 0.2]
+    vals, rays = [], []
+    for t in angs:
+        vx, vy = np.cos(t), np.sin(t) * 0.45  # 바닥은 원근으로 세로가 눌려 보임
+        px, py = (fx + vx * rs).astype(int), (fy + vy * rs).astype(int)
+        ok = (px >= 0) & (px < ww) & (py >= 0) & (py < hh)
+        idx = np.where(ok)[0]
+        ok[idx] = ~dil[py[idx], px[idx]]
+        rays.append((vx, vy, px, py, ok))
+        vals.append(float((g[py[ok], px[ok]] * wr[ok]).sum() / wr[ok].sum()) if ok.sum() >= 6 else np.nan)
+    vals = np.array(vals)
+    if np.isnan(vals).all():
+        return None
+    ref = float(np.nanmedian(vals))
+    i = int(np.nanargmin(vals))
+    dark = 1 - vals[i] / max(ref, 1.0)
+    if dark < 0.12:
+        return None
+    vx, vy, px, py, ok = rays[i]
+    lo = g[py[ok], px[ok]] < ref * (1 - dark * 0.5)
+    length = float(rs[ok][lo].max() / hgt) if lo.any() else 0.3
+    length = float(np.clip(length, 0.25, 1.2))
+    return {"dx": vx * length, "dy": vy * length, "dark": float(min(dark, 0.7))}
+
+
+def shadow_map(ac, ground_y, h_px, shp, contact=0.35):
+    """크리에이터 그림자(0~1 진하기 지도). 바닥(ground_y) 기준으로 그림 — 점프해도 그림자는 바닥에 남는다.
+    shp = fan_shadow 결과(팬 그림자 방향·길이·진하기). 없으면 발밑 접촉 그림자만."""
+    hh, ww = ac.shape
+    out = np.zeros_like(ac)
+    ys, xs = np.where(ac > 0.5)
+    if not len(ys):
+        return out
+    lift = max(ground_y - float(ys.max()), 0.0)
+    if shp is not None:
+        dx, dy = shp["dx"], shp["dy"]
+        dy = float(np.sign(dy or 1) * max(abs(dy), 0.1))
+        M = np.float32([[1, -dx, dx * ground_y], [0, -dy, ground_y + dy * ground_y]])
+        cast = cv2.warpAffine(ac, M, (ww, hh), flags=cv2.INTER_LINEAR, borderValue=0)
+        cast = cv2.GaussianBlur(cast, (0, 0), 4 + 0.03 * h_px)  # 바닥 그림자는 실루엣이 또렷하지 않게
+        out = np.maximum(out, cast * shp["dark"] * 0.7)
+    # 접촉 그림자: 발밑 부드러운 타원(떠오르면 옅어짐)
+    near = xs[ys > ys.max() - max(h_px * 0.04, 4)]
+    fx = float(near.mean()) if len(near) else float(xs.mean())
+    sp = max(float(np.percentile(xs, 95) - np.percentile(xs, 5)), 20) * 0.45
+    y0, y1 = int(max(ground_y - h_px * 0.06, 0)), int(min(ground_y + h_px * 0.06, hh))
+    x0, x1 = int(max(fx - sp * 2.5, 0)), int(min(fx + sp * 2.5, ww))
+    if y1 > y0 and x1 > x0:
+        yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+        d = ((xx - fx) / sp) ** 2 + ((yy - ground_y) / max(h_px * 0.018, 2)) ** 2
+        c = np.exp(-d * 1.4) * contact * float(np.exp(-lift / max(h_px * 0.08, 1)))
+        out[y0:y1, x0:x1] = np.maximum(out[y0:y1, x0:x1], c)
+    return out
 
 
 def transfer(bgr, src, dst, amt, chroma_shift=0.2):
@@ -290,6 +384,7 @@ def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare
         an = SceneAnalyzer(keep_masks=occlusion, out_w=W, out_h=H)
     # 1) 통계(5프레임마다) + 장면 분석(매 프레임)
     cam_s, frm_s, per_s = {}, {}, {}
+    shadows = []
     aspects, ref_samples = [], []
     total = int(max_seconds * 30)
     skip = int(round(frame_offset_ms / 1000 * 30))
@@ -312,18 +407,27 @@ def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare
         # 팬 몸(같은 빛을 받는 사람)의 밝기·채도. 사람을 못 찾으면 화면 전체 값
         um = an.masks[-1] if an is not None and an.keep and an.masks else None
         if um is not None and (um > 128).mean() > 0.01:
-            per_s[i] = stats(bg, cv2.resize(um, (W, H)).astype(np.float32) / 255)
+            umf = cv2.resize(um, (W, H)).astype(np.float32) / 255
+            per_s[i] = stats(bg, umf)
+            if i % 15 == 0:
+                shadows.append(fan_shadow(bg, umf, cam_s[i]["dir_x"]))
         else:
             per_s[i] = cam_s[i]
     n = max(cam_s) + 1
 
     def series(src):
-        keys = ["mean", "std", "p", "cast"]
+        keys = ["mean", "std", "p", "cast", "bw"]
         out = {k: smooth_series({i: v[k] for i, v in src.items()}, n) for k in keys}
         for k in ["sharp", "noise", "dir_x", "chroma"]:
             out[k] = smooth_series({i: [v[k]] for i, v in src.items()}, n)[:, 0]
         return out
     cs_all, fs_all, ps_all = series(cam_s), series(frm_s), series(per_s)
+    # 팬 그림자: 절반 이상에서 보이면 방향·길이·진하기의 중앙값(흔들림 없이 하나로)
+    seen = [s_ for s_ in shadows if s_]
+    shp = None
+    if o["shadow"] > 0 and seen and len(seen) >= max(2, len(shadows) // 2):
+        shp = {k: float(np.median([s_[k] for s_ in seen])) for k in ("dx", "dy", "dark")}
+        shp["dark"] *= o["shadow"] / DEFAULTS["shadow"]
     plan = None
     if an:
         an.close()
@@ -356,8 +460,14 @@ def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare
         if plan:
             from .scene import occlude, place_at
             fgc, ac = place_at(fg, a, plan["x"][i], plan["y"][i], plan["h"][i], plan["mirror"], ref=cref, w=W, h=H)
+            um_i = an.user_mask(i) if occlusion else None
+            if o["shadow"] > 0:
+                sm_ = shadow_map(ac, float(plan["y"][i]), float(plan["h"][i]), shp, contact=0.3 * o["shadow"] / DEFAULTS["shadow"])
+                if um_i is not None:
+                    sm_ *= 1 - np.clip(um_i * 1.5, 0, 1)  # 팬 몸에는 안 드리움
+                bg = np.clip(bg.astype(np.float32) * (1 - sm_[..., None]), 0, 255).astype(np.uint8)
             if occlusion:
-                ac = occlude(ac, an.user_mask(i), plan["user_feet"][i], plan["y"][i])
+                ac = occlude(ac, um_i, plan["user_feet"][i], plan["y"][i])
         else:
             fgc, ac = place(fg, a, x, h_frac)
         if progress and i % 30 == 0:
@@ -365,8 +475,8 @@ def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare
         at = lambda s: {k: s[k][i] for k in s}
         fs_i = at(fs_all)
         if live is not None:
-            fs_i.update(p=live["p"], cast=live["cast"], chroma=float(live["chroma"]))
-        out = composite(bg, fgc, ac, o, at(cs_all), fs_i, at(ps_all))
+            fs_i.update(p=live["p"], bw=live["bw"], cast=live["cast"], chroma=float(live["chroma"]))
+        out = composite(bg, fgc, ac, {**o, "shadow": 0.0} if plan else o, at(cs_all), fs_i, at(ps_all))
         if watermark:
             out = draw_watermark(out, watermark)
         enc.write(out)
@@ -393,6 +503,7 @@ def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare
             "sharp_ratio": round(float(cs_all["sharp"][mid] / max(fs_all["sharp"][mid], 1e-3)), 2),
             "noise_cam": round(float(cs_all["noise"][mid]), 2), "noise_frame": round(float(fs_all["noise"][mid]), 2),
             "light_dir_x": round(float(cs_all["dir_x"][mid]), 2),
+            "shadow": {k: round(v, 3) for k, v in shp.items()} if shp else None,
             "placement": plan["mode"] if plan else "fixed", "audio": bool(has_audio),
             "start": plan["start"] if plan else None,
             "horizon_y": round(float(plan["horizon"]) / H, 4) if plan and plan.get("horizon") is not None else None,

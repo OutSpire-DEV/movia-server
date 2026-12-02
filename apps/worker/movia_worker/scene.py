@@ -131,7 +131,7 @@ class SceneAnalyzer:
         rs, rdx, rdy = self.ref_abs
         return (s * rs, s * rdx + dx, s * rdy + dy)
 
-    def finish(self, body_aspect, layout=None, height_ratio=0.95, track=True, side="auto", placement=None):
+    def finish(self, body_aspect, layout=None, height_ratio=1.05, track=True, side="auto", placement=None):
         """배치 계획: 프레임마다 크리에이터 발 가운데 (x, y)와 키(px), 출력 좌표(ow×oh).
 
         body_aspect = 크리에이터 몸의 가로/세로(알파 bbox 중앙값, 팔 벌림 포함). layout = 서버 Frame.layout(x, y, scale, mirror) 기본값.

@@ -137,7 +137,7 @@ def handle_composite(job):
         prog = progress_reporter(f"/internal/composites/{jid}/progress")
         prog(5)
         rep = harmonize(cam, frame, out, lut=lut, scene=o.get("scene", True), layout=job.get("layout"),
-                        height_ratio=float(o.get("heightRatio", 0.95)), side=o.get("side", "auto"),
+                        height_ratio=float(o.get("heightRatio", 1.05)), side=o.get("side", "auto"),
                         frame_offset_ms=int(o.get("frameOffsetMs", 0)), placement=o.get("placement"), progress=prog,
                         watermark=os.environ.get("MOVIA_WATERMARK", "MOVIA") or None)
         prog(97)

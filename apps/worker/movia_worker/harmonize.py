@@ -270,7 +270,7 @@ def box_to_feet(pl, cref, fw, fh):
 
 
 def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare=None, opts=None, max_seconds=60,
-        scene=True, layout=None, height_ratio=0.95, track=True, occlusion=True, audio=True, progress=None,
+        scene=True, layout=None, height_ratio=1.05, track=True, occlusion=True, audio=True, progress=None,
         side="auto", frame_offset_ms=0, placement=None, watermark=None, orientation="auto"):
     """scene=True: 사용자 위치·카메라 움직임·앞뒤 순서를 분석해 '같이 있는 것처럼' 놓음(scene.py).
     scene=False: 예전처럼 고정 위치(x = 왼쪽 끝 비율, h_frac = 키 비율).
@@ -419,7 +419,7 @@ def main():
     ap.add_argument("--max-seconds", type=float, default=60)
     ap.add_argument("--no-scene", action="store_true", help="자동 배치·추적·가림 끄기(고정 위치)")
     ap.add_argument("--place", help="사용자 배치 x,y[,scale] (0~1, 발 가운데·발 높이·키)")
-    ap.add_argument("--height-ratio", type=float, default=0.95, help="크리에이터 키 / 사용자 키")
+    ap.add_argument("--height-ratio", type=float, default=1.05, help="크리에이터 키 / 사용자 키")
     for k, v in DEFAULTS.items():
         ap.add_argument("--" + k.replace("_", "-"), type=type(v), default=v)
     a = ap.parse_args()

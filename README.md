@@ -18,6 +18,14 @@ Built for **Hack the Audience 2026**, for creator partner **Tushar Shetty**.
 | **Ops runbook** | [docs/devops.md](docs/devops.md) — CI/CD, monitoring, rollback, backups, incident response |
 | 한국어 README | [README.ko.md](README.ko.md) |
 
+## Try it in 60 seconds
+
+1. On a phone, open **https://movia-web.onrender.com** and tap **Continue as guest** (no install, no sign-up).
+2. Open **Challenges** to see the leaderboard, then any video marked **★ Creator's Pick** — these are real composites made by the production server.
+3. Tap **Record**, pick **Office Groove**, allow the camera, and drag or resize the creator's frame box. Record a few seconds and submit: the server places the creator in your scene and relights them (about 3–5 minutes for a 20-second clip). Holding the phone sideways records in landscape.
+
+Swagger for the API: https://movia-api-90jb.onrender.com/api/docs · live status: https://movia-api-90jb.onrender.com/health/deep
+
 ## What's in this repository
 
 ```

@@ -16,6 +16,8 @@ import numpy as np
 from . import segment
 
 AW, AH = 360, 640  # 분석 해상도(출력 720×1280의 절반)
+MOTION_DEADBAND = 0.3  # 분석 해상도 px/프레임. 이보다 작은 이동은 손떨림이 아니라 추적 오차로 봄
+FEET_EDGE = 0.996      # 발이 이 높이(비율)보다 아래면 화면 밖으로 잘린 것으로 봄(맨 아래 몇 줄)
 
 
 def _bbox(m, thr=0.5):
@@ -97,6 +99,9 @@ class SceneAnalyzer:
         # 말이 안 되는 큰 변화(컷 전환 등)는 버림
         if abs(dx) > AW * 0.2 or abs(dy) > AH * 0.2 or not 0.9 < s < 1.1:
             return (0.0, 0.0, 1.0)
+        # 고정 카메라의 아주 작은 오차(반복 무늬·사람 가장자리)가 쌓여 크리에이터가 끌려가지 않게 데드밴드
+        if abs(dx) < MOTION_DEADBAND and abs(dy) < MOTION_DEADBAND and abs(s - 1) < 0.002:
+            return (0.0, 0.0, 1.0)
         return (dx, dy, s)
 
     def finish(self, body_aspect, layout=None, height_ratio=0.95, track=True, side="auto", placement=None):
@@ -108,10 +113,10 @@ class SceneAnalyzer:
         """
         n = len(self.boxes)
         sx, sy = 720 / AW, 1280 / AH
-        lay = {"x": 0.5, "y": 0.98, "scale": 0.88, **(layout or {})}
+        lay = {"x": 0.5, "y": 0.54, "scale": 0.86, **(layout or {})}
         # 처음 3초에서 사용자 전신이 보이는지
         early = [b for b in self.boxes[: min(n, 90)] if b]
-        full = [b for b in early if b["feet"] < AH * 0.985 and b["head"] > AH * 0.01 and (b["feet"] - b["head"]) > AH * 0.3]
+        full = [b for b in early if b["feet"] < AH * FEET_EDGE and b["head"] > AH * 0.01 and (b["feet"] - b["head"]) > AH * 0.3]
         has_user = len(full) >= max(5, len(early) // 3)
         mode = "manual" if placement else ("auto" if has_user else "layout")
         horizon = None
@@ -149,8 +154,12 @@ class SceneAnalyzer:
             cx = float(np.clip(cx, cw * 0.3, 720 - cw * 0.3))
             base = (cx, feet, ch)
         else:
-            ch = 1280 * float(lay["scale"])
-            base = (720 * float(lay["x"]), 1280 * float(lay["y"]), ch)
+            # Frame.layout은 몸 '가운데' 좌표(x, y)와 키 비율(scale). 여기서는 발 위치가 필요하므로 가운데 + 키/2,
+            # 그리고 발이 화면 아래 끝을 넘지 않게(머리가 잘리면 키를 줄여서) 맞춘다.
+            ch = 1280 * float(np.clip(lay["scale"], 0.3, 0.95))
+            fy = min(1280 * float(lay["y"]) + ch / 2, 1280 * 0.97)
+            ch = min(ch, fy - 1280 * 0.03)
+            base = (720 * float(lay["x"]), fy, ch)
         # 카메라 움직임 누적(배경 기준 '세계' 좌표에 크리에이터를 고정)
         cx, fy, ch = base
         xs, ys, hs = [], [], []

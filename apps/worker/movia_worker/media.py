@@ -20,6 +20,22 @@ def probe(path):
             "fps": float(num) / float(den or 1), "duration": float(j["format"].get("duration", 0)), "audio": bool(a)}
 
 
+def display_size(path):
+    """화면에 보이는 가로·세로(회전 정보 반영). 휴대폰 세로 영상은 가로로 저장되고 90° 회전 표시가 붙는 경우가 많다."""
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+         "stream=width,height:stream_tags=rotate:stream_side_data=rotation", "-of", "json", path],
+        check=True, capture_output=True, text=True).stdout
+    s = json.loads(out)["streams"][0]
+    rot = 0
+    for sd in s.get("side_data_list", []) or []:
+        if "rotation" in sd:
+            rot = int(float(sd["rotation"]))
+    rot = int(s.get("tags", {}).get("rotate", rot) or rot)
+    w, h = int(s["width"]), int(s["height"])
+    return (h, w) if abs(rot) % 180 == 90 else (w, h)
+
+
 def normalize(src, dst, short_side=720, fps=30, max_seconds=60):
     """짧은 변을 720으로(짝수), 30fps, H.264로 맞춘다. 회전 정보는 ffmpeg가 자동 반영."""
     vf = (f"scale='if(lt(iw,ih),{short_side},-2)':'if(lt(iw,ih),-2,{short_side})':flags=lanczos,"

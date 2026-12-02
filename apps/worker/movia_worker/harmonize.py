@@ -64,7 +64,43 @@ def stats(bgr, weight=None):
     noise = float(np.std(lap[flat]) / 4.5) if flat.sum() > 50 else 0.0
     yl = g.mean(0)
     dir_x = float(np.clip((yl[W // 2:].mean() - yl[:W // 2].mean()) / max(yl.mean(), 1) * 4, -1, 1)) if weight is None else 0.0
-    return {"mean": m, "std": sd, "sharp": sharp, "noise": noise, "dir_x": dir_x}
+    return {"mean": m, "std": sd, "sharp": sharp, "noise": noise, "dir_x": dir_x, **light_stats(L, wgt)}
+
+
+def light_stats(L, wgt):
+    """빛 정보: 밝기 분포(L 5·50·95%), 조명색(가장 무채색인 1/4 픽셀의 평균 a·b), 채도(크로마 75%)."""
+    sel = L[wgt > 0.5] if (wgt > 0.5).sum() > 200 else L
+    mid = sel[(sel[:, 0] > 8) & (sel[:, 0] < 97)]
+    if len(mid) < 100:
+        mid = sel
+    chroma = np.hypot(mid[:, 1], mid[:, 2])
+    neutral = mid[chroma <= np.percentile(chroma, 25)]
+    return {"p": np.percentile(sel[:, 0], [5, 50, 95]).astype(np.float32),
+            "cast": neutral[:, 1:].mean(0).astype(np.float32),
+            "chroma": float(np.percentile(chroma, 75))}
+
+
+def grade(bgr, src, scene, person, amt, cast_amt=1.0, max_cast=25.0):
+    """크리에이터를 팬 장면의 빛(날씨·조명·배경)에 맞춘다. 옷 고유 색은 남기고 '빛'만 바꾼다.
+    - 밝기·대비: 크리에이터 몸의 L 분포(5·50·95%)를 같은 빛을 받는 팬 몸의 분포로
+    - 빛 색(화이트밸런스): 무채색에 가까운 픽셀의 평균 색 = 조명색. 크리에이터 쪽 조명색 → 장면 조명색으로 옮김
+      (파란 스크린 앞에서 찍은 크리에이터가 따뜻한 부엌에 들어가면 파란 기운이 빠지고 노란 빛을 받음)
+    - 채도: 팬 몸과의 비율을 약하게(0.8~1.2) — 흐린 날·어두운 방이면 덜 쨍하게"""
+    if amt <= 0:
+        return bgr.astype(np.float32)
+    L = lab(bgr)
+    s5, s50, s95 = (float(v) for v in src["p"])
+    t5, t50, t95 = (float(v) for v in person["p"])
+    k = float(np.clip((t95 - t5) / max(s95 - s5, 1e-3), 0.65, 1.5))
+    L[..., 0] = (L[..., 0] - s50) * k + t50
+    shift = (np.asarray(scene["cast"], np.float32) - np.asarray(src["cast"], np.float32)) * cast_amt
+    norm = float(np.linalg.norm(shift))
+    if norm > max_cast:
+        shift *= max_cast / norm
+    neutral = np.asarray(src["cast"], np.float32) + shift
+    sat = float(np.clip((person["chroma"] / max(src["chroma"], 1e-3)) ** 0.35, 0.8, 1.2))
+    L[..., 1:] = neutral + (L[..., 1:] + shift - neutral) * sat
+    return bgr.astype(np.float32) * (1 - amt) + unlab(L) * amt
 
 
 def transfer(bgr, src, dst, amt, chroma_shift=0.2):
@@ -108,12 +144,12 @@ def place(fg, a, x, h_frac):
     return canvas_c, canvas_a
 
 
-def composite(bg, fg, a, o, cs, fs):
+def composite(bg, fg, a, o, cs, fs, cp=None):
     """한 프레임 보정 합성. cs/fs = 이 프레임 시점의 카메라/프레임 통계.
     크리에이터 주변(알파 bbox + 라이트 랩·그림자 여유)만 계산해서 빠르게 한다(전체 화면 대비 3~5배)."""
     mode, amt = o["mode"], o["color"]
     if mode in ("camToFrame", "middle"):
-        return _composite_full(bg, fg, a, o, cs, fs)
+        return _composite_full(bg, fg, a, o, cs, fs, cp=cp)
     ys, xs = np.where(a > 0.003)
     if not len(ys):
         return bg
@@ -122,11 +158,11 @@ def composite(bg, fg, a, o, cs, fs):
     y0, y1 = max(int(ys.min()) - pad, 0), min(int(ys.max()) + int(H * 0.06) + pad, H)
     x0, x1 = max(int(xs.min()) - max(pad, span // 2), 0), min(int(xs.max()) + max(pad, span // 2) + 1, W)
     out = bg.copy()
-    out[y0:y1, x0:x1] = _composite_full(bg[y0:y1, x0:x1], fg[y0:y1, x0:x1], a[y0:y1, x0:x1], o, cs, fs, full_w=W)
+    out[y0:y1, x0:x1] = _composite_full(bg[y0:y1, x0:x1], fg[y0:y1, x0:x1], a[y0:y1, x0:x1], o, cs, fs, full_w=W, cp=cp)
     return out
 
 
-def _composite_full(bg, fg, a, o, cs, fs, full_w=None):
+def _composite_full(bg, fg, a, o, cs, fs, full_w=None, cp=None):
     """영역(bg·fg·a 같은 크기) 하나를 합성. full_w = 조명 기울기용 전체 폭(영역이면 W)."""
     h, w = a.shape
     mode, amt = o["mode"], o["color"]
@@ -144,7 +180,7 @@ def _composite_full(bg, fg, a, o, cs, fs, full_w=None):
         a = cv2.GaussianBlur(a, (0, 0), sigma)
     fg8 = np.clip(fg, 0, 255).astype(np.uint8)
     if mode == "frameToCam":
-        fgf = transfer(fg8, fs, cs, amt)
+        fgf = grade(fg8, fs, cs, cp or cs, amt)
     elif mode == "middle":
         fgf = transfer(fg8, fs, mid, amt)
     else:
@@ -182,7 +218,7 @@ def _composite_full(bg, fg, a, o, cs, fs, full_w=None):
     return np.clip(fgf * a3 + bgf * (1 - a3), 0, 255).astype(np.uint8)
 
 
-DEFAULTS = {"mode": "frameToCam", "color": 0.8, "wrap": 0.35, "wrap_radius": 14, "match_blur": 1.0,
+DEFAULTS = {"mode": "frameToCam", "color": 0.9, "wrap": 0.35, "wrap_radius": 14, "match_blur": 1.0,
             "match_grain": 1.0, "shadow": 0.45, "light": 0.25}
 
 
@@ -217,22 +253,29 @@ def draw_watermark(img, text="MOVIA"):
 
 def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare=None, opts=None, max_seconds=60,
         scene=True, layout=None, height_ratio=0.95, track=True, occlusion=True, audio=True, progress=None,
-        side="auto", frame_offset_ms=0, placement=None, watermark=None):
+        side="auto", frame_offset_ms=0, placement=None, watermark=None, orientation="auto"):
     """scene=True: 사용자 위치·카메라 움직임·앞뒤 순서를 분석해 '같이 있는 것처럼' 놓음(scene.py).
-    scene=False: 예전처럼 고정 위치(x = 왼쪽 끝 비율, h_frac = 키 비율)."""
+    scene=False: 예전처럼 고정 위치(x = 왼쪽 끝 비율, h_frac = 키 비율).
+    orientation: auto(카메라 영상 방향 그대로) · portrait(720×1280) · landscape(1280×720).
+      가로로 찍은 영상은 가로로 내보낸다 — 세로로 자르면 크리에이터가 설 옆 공간이 사라지므로."""
+    global W, H
+    if orientation == "auto":
+        cw_, ch_ = media.display_size(cam_path)
+        orientation = "landscape" if cw_ > ch_ else "portrait"
+    W, H = (1280, 720) if orientation == "landscape" else (720, 1280)
     o = {**DEFAULTS, **(opts or {})}
     info = media.probe(stacked_path)
     fw, fh = info["width"], info["height"] // 2
     an = None
     if scene:
         from .scene import SceneAnalyzer
-        an = SceneAnalyzer(keep_masks=occlusion)
+        an = SceneAnalyzer(keep_masks=occlusion, out_w=W, out_h=H)
     # 1) 통계(5프레임마다) + 장면 분석(매 프레임)
-    cam_s, frm_s = {}, {}
+    cam_s, frm_s, per_s = {}, {}, {}
     aspects, ref_samples = [], []
     total = int(max_seconds * 30)
     skip = int(round(frame_offset_ms / 1000 * 30))
-    for i, (bg, st) in enumerate(zip(read_cover(cam_path), loop_frames(stacked_path, fw, fh * 2, skip))):
+    for i, (bg, st) in enumerate(zip(read_cover(cam_path, W, H), loop_frames(stacked_path, fw, fh * 2, skip))):
         if i >= total:
             break
         if an:
@@ -248,15 +291,21 @@ def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare
             ref_samples.append((float(yy.max()), float(yy.min()), float(np.median(xx))))
         cam_s[i] = stats(bg)
         frm_s[i] = stats(np.ascontiguousarray(st[:fh]), a)
+        # 팬 몸(같은 빛을 받는 사람)의 밝기·채도. 사람을 못 찾으면 화면 전체 값
+        um = an.masks[-1] if an is not None and an.keep and an.masks else None
+        if um is not None and (um > 128).mean() > 0.01:
+            per_s[i] = stats(bg, cv2.resize(um, (W, H)).astype(np.float32) / 255)
+        else:
+            per_s[i] = cam_s[i]
     n = max(cam_s) + 1
 
     def series(src):
-        keys = ["mean", "std"]
+        keys = ["mean", "std", "p", "cast"]
         out = {k: smooth_series({i: v[k] for i, v in src.items()}, n) for k in keys}
-        for k in ["sharp", "noise", "dir_x"]:
+        for k in ["sharp", "noise", "dir_x", "chroma"]:
             out[k] = smooth_series({i: [v[k]] for i, v in src.items()}, n)[:, 0]
         return out
-    cs_all, fs_all = series(cam_s), series(frm_s)
+    cs_all, fs_all, ps_all = series(cam_s), series(frm_s), series(per_s)
     plan = None
     if an:
         an.close()
@@ -273,14 +322,20 @@ def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare
                        [*vf, "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p",
                         "-movflags", "+faststart"])
     pick = None
-    for i, (bg, st) in enumerate(zip(read_cover(cam_path), loop_frames(stacked_path, fw, fh * 2, skip))):
+    live = None  # 크리에이터 쪽 빛(밝기·조명색·채도)은 매 프레임 다시 잰다(무대 조명처럼 원본 빛이 바뀌어도 따라가게)
+    for i, (bg, st) in enumerate(zip(read_cover(cam_path, W, H), loop_frames(stacked_path, fw, fh * 2, skip))):
         if i >= n:
             break
         fg = st[:fh].astype(np.float32)
         a = st[fh:, :, 0].astype(np.float32) / 255
+        sm = cv2.resize(np.ascontiguousarray(st[:fh]), (fw // 4, fh // 4), interpolation=cv2.INTER_AREA)
+        sa = cv2.resize(a, (fw // 4, fh // 4), interpolation=cv2.INTER_AREA)
+        if (sa > 0.5).sum() > 200:
+            now = light_stats(lab(sm).reshape(-1, 3), sa.reshape(-1))
+            live = now if live is None else {k: 0.5 * np.asarray(live[k]) + 0.5 * np.asarray(now[k]) for k in now}
         if plan:
             from .scene import occlude, place_at
-            fgc, ac = place_at(fg, a, plan["x"][i], plan["y"][i], plan["h"][i], plan["mirror"], ref=cref)
+            fgc, ac = place_at(fg, a, plan["x"][i], plan["y"][i], plan["h"][i], plan["mirror"], ref=cref, w=W, h=H)
             if occlusion:
                 ac = occlude(ac, an.user_mask(i), plan["user_feet"][i], plan["y"][i])
         else:
@@ -288,7 +343,10 @@ def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare
         if progress and i % 30 == 0:
             progress(45 + min(50, int(50 * i / max(n, 1))))
         at = lambda s: {k: s[k][i] for k in s}
-        out = composite(bg, fgc, ac, o, at(cs_all), at(fs_all))
+        fs_i = at(fs_all)
+        if live is not None:
+            fs_i.update(p=live["p"], cast=live["cast"], chroma=float(live["chroma"]))
+        out = composite(bg, fgc, ac, o, at(cs_all), fs_i, at(ps_all))
         if watermark:
             out = draw_watermark(out, watermark)
         enc.write(out)
@@ -310,7 +368,7 @@ def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare
         cv2.imwrite(compare, cv2.resize(row, None, fx=0.75, fy=0.75, interpolation=cv2.INTER_AREA),
                     [cv2.IMWRITE_JPEG_QUALITY, 90])
     mid = n // 2
-    return {"frames": n, "cam_mean_lab": [round(float(v), 1) for v in cs_all["mean"][mid]],
+    return {"frames": n, "orientation": "landscape" if W > H else "portrait", "size": [W, H], "cam_mean_lab": [round(float(v), 1) for v in cs_all["mean"][mid]],
             "frame_mean_lab": [round(float(v), 1) for v in fs_all["mean"][mid]],
             "sharp_ratio": round(float(cs_all["sharp"][mid] / max(fs_all["sharp"][mid], 1e-3)), 2),
             "noise_cam": round(float(cs_all["noise"][mid]), 2), "noise_frame": round(float(fs_all["noise"][mid]), 2),

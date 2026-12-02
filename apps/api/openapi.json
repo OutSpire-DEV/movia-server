@@ -947,6 +947,36 @@
         ]
       }
     },
+    "/api/v1/frames/{id}/unpublish": {
+      "post": {
+        "description": "탐색·검색·새 촬영에서 빠짐. 이미 올라온 게시물은 그대로. 다시 공개하려면 publish",
+        "operationId": "FramesController_unpublish",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "(크리에이터) 공개 취소",
+        "tags": [
+          "frames"
+        ]
+      }
+    },
     "/api/v1/me/frame-saves": {
       "get": {
         "description": "프레임 목록과 같은 모양 + savedByMe. 커서 = 프레임 id",
@@ -3269,6 +3299,10 @@
           "mirror": {
             "type": "boolean",
             "description": "좌우 반전"
+          },
+          "box": {
+            "type": "boolean",
+            "description": "true면 x·y·scale이 촬영 화면의 프레임 박스(가운데 x, 아래 y, 박스 높이). 서버가 크리에이터의 실제 발·키로 바꿔 미리보기와 같게 놓음"
           }
         },
         "required": [

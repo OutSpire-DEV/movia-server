@@ -151,6 +151,14 @@ export class FramesService {
     return toFrame(f);
   }
 
+  /** 공개 취소: 탐색·검색·새 촬영에서 빠짐(이미 올라온 게시물은 그대로). 다시 publish하면 공개 */
+  async unpublish(userId: string, id: string) {
+    const f0 = await this.own(userId, id);
+    if (f0.status !== 'PUBLISHED') throw new BadRequestException(`공개된 프레임만 공개를 취소할 수 있습니다. 지금: ${f0.status}`);
+    const f = await this.prisma.frame.update({ where: { id }, data: { status: 'READY' }, include: { creator: true, song: true } });
+    return toFrame(f);
+  }
+
   async studio(userId: string) {
     const c = await this.creators.mine(userId);
     const rows = await this.prisma.frame.findMany({
@@ -230,6 +238,13 @@ export class FramesController {
   @ApiOperation({ summary: '(크리에이터) 공개', description: 'READY일 때만' })
   publish(@CurrentUser() u: AuthUser, @Param('id') id: string) {
     return this.svc.publish(u.id, id);
+  }
+
+  @Post(':id/unpublish')
+  @HttpCode(200)
+  @ApiOperation({ summary: '(크리에이터) 공개 취소', description: '탐색·검색·새 촬영에서 빠짐. 이미 올라온 게시물은 그대로. 다시 공개하려면 publish' })
+  unpublish(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.svc.unpublish(u.id, id);
   }
 }
 

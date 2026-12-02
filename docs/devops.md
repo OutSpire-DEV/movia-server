@@ -37,6 +37,22 @@ git push (main)
 
 External uptime check (free option): an uptime service pinging `https://api.moviaapp.xyz/health` every 5 minutes with an email/Slack alert. It catches DNS or certificate problems that Render's own check cannot see.
 
+### Scheduled production check (GitHub Actions)
+
+`.github/workflows/uptime.yml` runs every 15 minutes (and on demand). Read-only: it never logs in or writes data. Each request has a 60 s timeout and 2 retries (Render cold starts).
+
+| Check | Passes when |
+|---|---|
+| API `GET /health` | 200, `status` and `db` are `ok` (prints `version`, `dbMs`) |
+| API `GET /health/deep` | `workflows` is `true`; every queue has `oldestQueuedSec` ≤ 900 and `failed24h` ≤ 5 |
+| `GET /api/v1/frames?limit=5` | 200 and `data` is an array (empty is fine) |
+| Web `https://movia-web.onrender.com` | 200 and the HTML contains `<title>MOVIA` |
+
+- Results: a markdown table in the run's summary (Actions → uptime → run).
+- Alerts: any failed check fails the job, and GitHub emails the repo owner (Settings → Notifications → Actions, "failed workflows"). Teammates can watch the repo to get the same emails.
+- Manual run: Actions → uptime → "Run workflow", or `gh workflow run uptime.yml`.
+- GitHub may delay scheduled runs by a few minutes and pauses them after 60 days without repo activity.
+
 Alert thresholds we use:
 - `/health` fails 2 checks in a row → page the owner.
 - `composites.oldestQueuedSec > 600` → processing is stuck (Workflows key or worker down).
@@ -112,7 +128,7 @@ Per-video processing **[estimate]**: our server composite took 64 s for a 6.2 s 
 
 ## 10. Maintenance
 
-- Weekly: dependency updates (the web repo already uses Renovate), CI must stay green before merge.
+- Weekly: Dependabot (`.github/dependabot.yml`) opens update PRs for npm (`apps/api`), pip (`apps/worker`) and GitHub Actions; minor + patch updates are grouped into one PR per ecosystem, at most 5 open PRs each. CI must stay green before merge (the web repo uses Renovate).
 - Monthly: restore drill (recover the DB to a new instance and run `/health/deep` against it), review `failed24h` trends, rotate `WORKER_TOKEN`/`ADMIN_TOKEN` if shared.
 - Secrets live only in Render environment variables; nothing secret is committed (`.env.example` holds placeholders).
 - Waitlist privacy: only email + answers are stored. Deletion requests are handled with `DELETE /api/v1/admin/waitlist {email}` (admin token).

@@ -178,8 +178,8 @@ class SceneAnalyzer:
             room_r, room_l = ow - (ucx + uw / 2), ucx - uw / 2
             right = room_r >= room_l if side not in ("left", "right") else side == "right"
             cx = ucx + (uw / 2 + gap + cw / 2) * (1 if right else -1)
-            # 화면 밖으로 너무 나가면 안쪽으로(겹치면 아래 앞뒤 순서로 처리)
-            cx = float(np.clip(cx, cw * 0.3, ow - cw * 0.3))
+            # 크리에이터 몸 전체가 화면 안에 들어오게(공간이 좁으면 팬과 겹치고, 겹친 곳은 아래 앞뒤 순서로 처리)
+            cx = float(np.clip(cx, cw * 0.55, ow - cw * 0.55))
             base = (cx, feet, ch)
         else:
             # Frame.layout은 몸 '가운데' 좌표(x, y)와 키 비율(scale). 여기서는 발 위치가 필요하므로 가운데 + 키/2,

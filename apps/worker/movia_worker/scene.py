@@ -16,7 +16,7 @@ import numpy as np
 from . import segment
 
 AW, AH = 360, 640  # 분석 해상도(출력 720×1280의 절반)
-MOTION_DEADBAND = 0.3  # 분석 해상도 px/프레임. 이보다 작은 이동은 손떨림이 아니라 추적 오차로 봄
+MOTION_DEADBAND = 0.5  # 분석 해상도 px. 기준 프레임과 이보다 덜 다르면 추적 잡음으로 보고 기준 위치 유지
 FEET_EDGE = 0.996      # 발이 이 높이(비율)보다 아래면 화면 밖으로 잘린 것으로 봄(맨 아래 몇 줄)
 
 
@@ -59,8 +59,14 @@ class SceneAnalyzer:
         self.keep = keep_masks
         self.masks = []      # 프레임별 사용자 마스크(AW×AH, uint8 0~255)
         self.boxes = []      # 프레임별 bbox 또는 None
-        self.motion = []     # 프레임별 (dx, dy, s): 앞 프레임 → 이 프레임 배경 변환
-        self.prev = None
+        # 프레임별 절대 변환 (s, dx, dy): 첫 프레임 좌표 p0 → 이 프레임 좌표 = s·p0 + (dx, dy) (분석 해상도)
+        # 앞 프레임끼리 이어 붙이면 작은 오차가 쌓여 고정 카메라에서도 크리에이터가 끌려가므로,
+        # 기준 프레임과 직접 비교하고 배경이 많이 바뀌었을 때만 기준을 새로 잡는다.
+        self.abs = []
+        self.ref = self.ref_pts = None
+        self.ref_abs = (1.0, 0.0, 0.0)
+        self.prev = self.prev_mask = None
+        self.prev_abs = (1.0, 0.0, 0.0)
 
     def close(self):
         if hasattr(self.seg, "close"):
@@ -77,32 +83,49 @@ class SceneAnalyzer:
         if self.keep:
             self.masks.append((np.clip(m, 0, 1) * 255).astype(np.uint8))
         g = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-        self.motion.append(self._track(g, m))
-        self.prev = g
+        a = self._track(g, m)
+        self.abs.append(a)
+        self.prev, self.prev_mask, self.prev_abs = g, m, a
 
-    def _track(self, g, m):
-        if self.prev is None:
-            return (0.0, 0.0, 1.0)
+    def _set_ref(self, g, m, a):
         bgmask = (cv2.dilate((m > 0.3).astype(np.uint8), np.ones((15, 15), np.uint8)) == 0).astype(np.uint8) * 255
-        pts = cv2.goodFeaturesToTrack(self.prev, maxCorners=300, qualityLevel=0.01, minDistance=8, mask=bgmask)
+        self.ref, self.ref_abs = g, a
+        self.ref_pts = cv2.goodFeaturesToTrack(g, maxCorners=300, qualityLevel=0.01, minDistance=8, mask=bgmask)
+
+    def _estimate(self, g):
+        """기준 프레임 → 현재 프레임 배경 변환 (s, dx, dy). 믿을 수 없으면 None."""
+        pts = self.ref_pts
         if pts is None or len(pts) < 12:
-            return (0.0, 0.0, 1.0)
-        nxt, st, _ = cv2.calcOpticalFlowPyrLK(self.prev, g, pts, None, winSize=(21, 21), maxLevel=3)
+            return None
+        nxt, st, _ = cv2.calcOpticalFlowPyrLK(self.ref, g, pts, None, winSize=(21, 21), maxLevel=3)
         good = st.reshape(-1) == 1
-        if good.sum() < 10:
-            return (0.0, 0.0, 1.0)
+        if good.sum() < 12:
+            return None
         M, inl = cv2.estimateAffinePartial2D(pts[good], nxt[good], method=cv2.RANSAC, ransacReprojThreshold=2.0)
-        if M is None or (inl is not None and inl.sum() < 8):
-            return (0.0, 0.0, 1.0)
+        if M is None or inl is None or inl.sum() < max(10, 0.4 * good.sum()):
+            return None
         s = float(np.sqrt(M[0, 0] ** 2 + M[1, 0] ** 2))
         dx, dy = float(M[0, 2]), float(M[1, 2])
-        # 말이 안 되는 큰 변화(컷 전환 등)는 버림
-        if abs(dx) > AW * 0.2 or abs(dy) > AH * 0.2 or not 0.9 < s < 1.1:
-            return (0.0, 0.0, 1.0)
-        # 고정 카메라의 아주 작은 오차(반복 무늬·사람 가장자리)가 쌓여 크리에이터가 끌려가지 않게 데드밴드
-        if abs(dx) < MOTION_DEADBAND and abs(dy) < MOTION_DEADBAND and abs(s - 1) < 0.002:
-            return (0.0, 0.0, 1.0)
-        return (dx, dy, s)
+        if abs(dx) > AW * 0.35 or abs(dy) > AH * 0.35 or not 0.8 < s < 1.25:
+            return None
+        return s, dx, dy
+
+    def _track(self, g, m):
+        if self.ref is None:
+            self._set_ref(g, m, (1.0, 0.0, 0.0))
+            return (1.0, 0.0, 0.0)
+        e = self._estimate(g)
+        if e is None and self.prev is not None:
+            # 기준과 너무 달라짐(크게 이동·가림) → 직전 프레임을 새 기준으로
+            self._set_ref(self.prev, self.prev_mask, self.prev_abs)
+            e = self._estimate(g)
+        if e is None:
+            return self.prev_abs  # 이번 프레임은 알 수 없으면 직전 위치 유지
+        s, dx, dy = e
+        if abs(dx) < MOTION_DEADBAND and abs(dy) < MOTION_DEADBAND and abs(s - 1) < 0.003:
+            return self.ref_abs  # 기준과 거의 같음 = 추적 잡음
+        rs, rdx, rdy = self.ref_abs
+        return (s * rs, s * rdx + dx, s * rdy + dy)
 
     def finish(self, body_aspect, layout=None, height_ratio=0.95, track=True, side="auto", placement=None):
         """배치 계획: 프레임마다 크리에이터 발 가운데 (x, y)와 키(px), 출력 720×1280 좌표.
@@ -163,16 +186,11 @@ class SceneAnalyzer:
         # 카메라 움직임 누적(배경 기준 '세계' 좌표에 크리에이터를 고정)
         cx, fy, ch = base
         xs, ys, hs = [], [], []
-        tx, ty, ts = 0.0, 0.0, 1.0
-        for i, (dx, dy, s) in enumerate(self.motion):
-            if track and i > 0:
-                # 화면 가운데 기준 확대 + 이동(분석 해상도 → 출력 해상도)
-                tx = (tx - 360) * s + 360 + dx * sx
-                ty = (ty - 640) * s + 640 + dy * sy
-                ts *= s
-            xs.append(cx + tx if track else cx)
-            ys.append(fy + ty if track else fy)
-            hs.append(ch * ts)
+        for s, dx, dy in (self.abs if track else [(1.0, 0.0, 0.0)] * n):
+            # 첫 프레임 좌표의 크리에이터 발 (cx, fy)를 이 프레임 좌표로(분석 → 출력 해상도)
+            xs.append(s * cx + dx * sx)
+            ys.append(s * fy + dy * sy)
+            hs.append(ch * s)
         # 너무 멀리 끌려가지 않게(화면 밖으로 사라짐 방지) + 평활
         xs = np.clip(_smooth(xs, 2.0), -0.2 * 720, 1.2 * 720)
         ys = np.clip(_smooth(ys, 2.0), 0.4 * 1280, 1.15 * 1280)

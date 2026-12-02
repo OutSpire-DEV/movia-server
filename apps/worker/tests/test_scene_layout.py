@@ -8,10 +8,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from movia_worker.scene import SceneAnalyzer  # noqa: E402
 
 
-def analyzer(n, motion=(0.0, 0.0, 1.0)):
+def analyzer(n, motion=(1.0, 0.0, 0.0)):
     a = SceneAnalyzer.__new__(SceneAnalyzer)  # 분할 모델 없이 결과만 시험
     a.boxes = [None] * n
-    a.motion = [motion] * n
+    a.abs = [motion] * n
     a.masks, a.keep = [], False
     return a
 

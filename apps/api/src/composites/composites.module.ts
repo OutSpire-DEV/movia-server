@@ -24,6 +24,8 @@ export class CompositePlacement {
   @ApiProperty({ example: 0.9, description: '크리에이터 발 높이 y(0=위, 1=아래). 위로 올릴수록 뒤에 선 것' }) @IsNumber() @Min(0.3) @Max(1.2) y!: number;
   @ApiPropertyOptional({ example: 0.6, description: '키/화면 높이. 비우면 원근(사용자 키·발 위치)으로 자동' }) @IsOptional() @IsNumber() @Min(0.15) @Max(1.5) scale?: number;
   @ApiPropertyOptional({ description: '좌우 반전' }) @IsOptional() @IsBoolean() mirror?: boolean;
+  @ApiPropertyOptional({ description: 'true면 x·y·scale이 촬영 화면의 프레임 박스(가운데 x, 아래 y, 박스 높이). 서버가 크리에이터의 실제 발·키로 바꿔 미리보기와 같게 놓음' })
+  @IsOptional() @IsBoolean() box?: boolean;
 }
 
 export class CreateCompositeDto {

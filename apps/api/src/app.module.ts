@@ -22,6 +22,7 @@ import { UsersModule } from './users/users.module';
 import { EditsModule } from './edits/edits.module';
 import { CompositesModule } from './composites/composites.module';
 import { WaitlistModule } from './waitlist/waitlist.module';
+import { FeedbackModule } from './feedback/feedback.module';
 
 @Module({
   imports: [
@@ -29,7 +30,7 @@ import { WaitlistModule } from './waitlist/waitlist.module';
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: Number(process.env.RATE_LIMIT_PER_MIN ?? 120) }]),
     PrismaModule, StorageModule, NotificationsModule,
     AuthModule, UsersModule, CreatorsModule, FramesModule, SongsModule, PostsModule,
-    FeedsModule, SearchModule, UploadsModule, JobsModule, HealthModule, EditsModule, CompositesModule, WaitlistModule,
+    FeedsModule, SearchModule, UploadsModule, JobsModule, HealthModule, EditsModule, CompositesModule, WaitlistModule, FeedbackModule,
   ],
   providers: [
     // 순서 중요: 먼저 로그인 확인(req.user) → 사용자 단위 요청 수 제한

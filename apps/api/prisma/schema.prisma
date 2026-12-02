@@ -124,6 +124,7 @@ model User {
   edits         Edit[]
   frameSaves    FrameSave[]
   composites    CompositeJob[]
+  feedback      Feedback?
 
   @@unique([provider, providerId])
   @@index([nickname])
@@ -465,4 +466,15 @@ model RenderJob {
 
   @@index([status, createdAt])
   @@index([userId, createdAt])
+}
+
+/// 앱 안 한 번 누르는 설문(게시 후). 사용자당 1줄(다시 내면 갱신). 공개 통계에는 집계만 나감
+model Feedback {
+  id          String      @id @default(cuid())
+  userId      String      @unique
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wouldUse    WouldUse
+  priceAnswer PriceAnswer
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
 }

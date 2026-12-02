@@ -31,5 +31,17 @@ class LayoutFallback(unittest.TestCase):
         self.assertGreaterEqual(plan["y"][0] - plan["h"][0], 0)
 
 
+class AutoPlacement(unittest.TestCase):
+    def test_creator_stays_inside_the_picture_when_room_is_tight(self):
+        a = analyzer(60)
+        # 팬이 화면 가운데보다 약간 오른쪽, 키 큰 전신(분석 해상도 360×640)
+        a.boxes = [{"feet": 620.0, "head": 120.0, "cx": 200.0, "x0": 150.0, "x1": 250.0, "area": 0.1}] * 60
+        plan = a.finish(0.45)
+        self.assertEqual(plan["mode"], "auto")
+        cw = plan["h"][0] * 0.45
+        self.assertGreaterEqual(plan["x"][0] - cw / 2, -1)
+        self.assertLessEqual(plan["x"][0] + cw / 2, 720 + 1)
+
+
 if __name__ == "__main__":
     unittest.main()

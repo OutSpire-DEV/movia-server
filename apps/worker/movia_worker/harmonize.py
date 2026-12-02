@@ -251,6 +251,24 @@ def draw_watermark(img, text="MOVIA"):
     return cv2.addWeighted(layer, 0.75, img, 0.25, 0)
 
 
+def box_to_feet(pl, cref, fw, fh):
+    """촬영 화면의 프레임 박스(가운데 x, 아래 y, 높이 — 캔버스 비율) → 크리에이터 발 가운데·발 높이·몸 키.
+    박스는 프레임 영상(fw×fh) 전체이고 크리에이터는 그 안의 일부이므로, 클립 전체 기준(cref)으로 옮긴다.
+    W·H는 이번 합성의 출력 크기(세로·가로)."""
+    box_h = float(pl.get("scale") or 0.9) * H
+    box_w = box_h * fw / fh
+    left, top = float(pl["x"]) * W - box_w / 2, float(pl["y"]) * H - box_h
+    cx = left + box_w * ((cref.get("cx") or fw / 2) / fw)
+    feet = top + box_h * (cref["feet"] / fh)
+    body = box_h * (cref["body"] / fh)
+    out = {"x": cx / W, "y": feet / H, "scale": body / H}
+    if "mirror" in pl:
+        out["mirror"] = bool(pl["mirror"])
+        if pl["mirror"] and cref.get("cx") is not None:  # 반전하면 박스 안 위치도 좌우가 바뀜
+            out["x"] = (left + box_w * (1 - cref["cx"] / fw)) / W
+    return out
+
+
 def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare=None, opts=None, max_seconds=60,
         scene=True, layout=None, height_ratio=0.95, track=True, occlusion=True, audio=True, progress=None,
         side="auto", frame_offset_ms=0, placement=None, watermark=None, orientation="auto"):
@@ -311,6 +329,8 @@ def run(cam_path, stacked_path, out_path, x=0.48, h_frac=0.88, lut=None, compare
         an.close()
         from .scene import creator_ref
         cref = creator_ref(ref_samples, fh)
+        if placement and placement.get("box"):
+            placement = box_to_feet(placement, cref, fw, fh)
         plan = an.finish(float(np.median(aspects)) if aspects else 0.35, layout=layout, height_ratio=height_ratio, track=track, side=side, placement=placement)
     # 2) 합성 + 인코딩(소리는 뒤에 카메라 원본에서 붙임)
     vf = []

@@ -1,0 +1,97 @@
+---
+# Production uptime check: read-only requests against the live API and web app.
+# A failing run makes GitHub email the repo owner (Actions notification settings).
+name: uptime
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      API: https://movia-api-90jb.onrender.com
+      WEB: https://movia-web.onrender.com
+      MAX_QUEUED_SEC: "900"
+      MAX_FAILED_24H: "5"
+    steps:
+      - name: Check production
+        shell: bash
+        run: |
+          set -uo pipefail
+          FAIL=0
+          ROWS=()
+          record() { # name result detail
+            ROWS+=("| $1 | $2 | $3 |")
+            echo "[$2] $1: $3"
+            [ "$2" = "PASS" ] || FAIL=1
+          }
+          # fetch URL OUTFILE -> prints HTTP status; retries cover Render cold starts
+          fetch() {
+            curl -sS -o "$2" -w '%{http_code}' --connect-timeout 10 --max-time 60 \
+              --retry 2 --retry-delay 10 --retry-all-errors "$1" 2>/dev/null || echo 000
+          }
+
+          # 1. /health
+          code=$(fetch "$API/health" health.json)
+          if [ "$code" = 200 ] && jq -e '.data.status == "ok" and .data.db == "ok"' health.json >/dev/null 2>&1; then
+            record "API /health" PASS "version $(jq -r .data.version health.json), dbMs $(jq -r .data.dbMs health.json)"
+          else
+            record "API /health" FAIL "HTTP $code $(head -c 200 health.json 2>/dev/null)"
+          fi
+
+          # 2. /health/deep
+          code=$(fetch "$API/health/deep" deep.json)
+          if [ "$code" = 200 ] && jq -e '.data.queues' deep.json >/dev/null 2>&1; then
+            echo "queue        queued running oldestQueuedSec failed24h"
+            jq -r '.data.queues | to_entries[] | "\(.key) \(.value.queued) \(.value.running) \(.value.oldestQueuedSec // "-") \(.value.failed24h)"' deep.json | column -t
+            problems=$(jq -r --argjson q "$MAX_QUEUED_SEC" --argjson f "$MAX_FAILED_24H" '
+              [ (if .data.workflows != true then "workflows off" else empty end),
+                (.data.queues | to_entries[]
+                  | (if (.value.oldestQueuedSec // 0) > $q then "\(.key) oldest \(.value.oldestQueuedSec)s" else empty end),
+                    (if (.value.failed24h // 0) > $f then "\(.key) failed24h \(.value.failed24h)" else empty end))
+              ] | join(", ")' deep.json)
+            summary=$(jq -r '[.data.queues | to_entries[] | "\(.key) q\(.value.queued)/f24h \(.value.failed24h)"] | join("; ")' deep.json)
+            if [ -z "$problems" ]; then
+              record "API /health/deep" PASS "workflows on; $summary"
+            else
+              record "API /health/deep" FAIL "$problems"
+            fi
+          else
+            record "API /health/deep" FAIL "HTTP $code"
+          fi
+
+          # 3. public frames list
+          code=$(fetch "$API/api/v1/frames?limit=5" frames.json)
+          if [ "$code" = 200 ] && jq -e '.data | type == "array"' frames.json >/dev/null 2>&1; then
+            record "GET /api/v1/frames" PASS "$(jq '.data | length' frames.json) items"
+          else
+            record "GET /api/v1/frames" FAIL "HTTP $code"
+          fi
+
+          # 4. web app
+          code=$(fetch "$WEB" web.html)
+          if [ "$code" = 200 ] && grep -q '<title>MOVIA' web.html; then
+            record "Web app" PASS "HTTP 200, title found"
+          else
+            record "Web app" FAIL "HTTP $code"
+          fi
+
+          {
+            echo "### Production check $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo
+            echo "| Check | Result | Detail |"
+            echo "|---|---|---|"
+            printf '%s\n' "${ROWS[@]}"
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+
+          exit $FAIL

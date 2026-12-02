@@ -40,4 +40,16 @@ describe("creator's pick", () => {
     await ctx.http.patch(api(`/posts/${postId}`)).set(bearer(fan.token)).send({ visibility: 'PRIVATE' }).expect(200);
     await ctx.http.post(api(`/posts/${postId}/pick`)).set(bearer(creator.token)).expect(400);
   });
+
+  it('크리에이터가 프레임 공개를 취소하면 목록에서 빠지고 다시 공개할 수 있음', async () => {
+    const { creator, frameId } = await publishedFrame(ctx.http, ctx.prisma, ctx.app);
+    const other = await directUser(ctx.app, ctx.prisma, 'oth');
+    await ctx.http.post(api(`/frames/${frameId}/unpublish`)).set(bearer(other.token)).expect(403);
+    const r = await ctx.http.post(api(`/frames/${frameId}/unpublish`)).set(bearer(creator.token)).expect(200);
+    expect(r.body.data.status).toBe('READY');
+    const list = await ctx.http.get(api('/frames?limit=50')).expect(200);
+    expect(list.body.data.map((f: any) => f.id)).not.toContain(frameId);
+    await ctx.http.post(api(`/frames/${frameId}/unpublish`)).set(bearer(creator.token)).expect(400);
+    await ctx.http.post(api(`/frames/${frameId}/publish`)).set(bearer(creator.token)).expect(200);
+  });
 });
